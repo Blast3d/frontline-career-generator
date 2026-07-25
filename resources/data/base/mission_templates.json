@@ -1,0 +1,122 @@
+[
+  {
+    "id": "t_patrol", "name": "Front-line patrol",
+    "roles": { "fighter": 3 }, "targetKind": "patrol_zone",
+    "minCeilingM": 500, "minVisibilityM": 3000, "altitudeBandM": [1500, 3500],
+    "targetRangeKm": [15, 45], "flightSize": [2, 4], "escortable": false,
+    "payloadKind": "guns", "historicalWeight": 3,
+    "briefTemplate": "{squadron} will mount a standing patrol over {target}, sector {grid}. Hold {alt} m, engage enemy aircraft crossing the line. Distance to station {distance} km."
+  },
+  {
+    "id": "t_intercept", "name": "Interception",
+    "roles": { "fighter": 3 }, "targetKind": "enemy_aircraft",
+    "minCeilingM": 400, "minVisibilityM": 2500, "altitudeBandM": [2000, 4500],
+    "targetRangeKm": [10, 50], "flightSize": [2, 4],
+    "payloadKind": "guns", "historicalWeight": 2.5,
+    "briefTemplate": "Radio posts report enemy aircraft inbound near {target} ({grid}). {squadron} scramble {count} aircraft, make height quickly and break up the raid."
+  },
+  {
+    "id": "t_escort", "name": "Escort friendly strike",
+    "roles": { "fighter": 2 }, "targetKind": "friendly_flight",
+    "minCeilingM": 800, "minVisibilityM": 4000, "altitudeBandM": [1800, 3800],
+    "targetRangeKm": [20, 60], "flightSize": [2, 4], "escortable": false,
+    "payloadKind": "guns", "historicalWeight": 2,
+    "briefTemplate": "{squadron} escorts a strike formation to {target} ({grid}). Rendezvous over {field}, keep the bombers covered through the target run and home."
+  },
+  {
+    "id": "t_ground_attack", "name": "Attack ground forces",
+    "roles": { "attack": 3, "fighter": 0.6, "dive_bomber": 2 }, "targetKind": "ground_units",
+    "minCeilingM": 500, "minVisibilityM": 3000, "altitudeBandM": [600, 1600],
+    "targetRangeKm": [12, 45], "flightSize": [2, 6], "escortable": true,
+    "payloadKind": "mixed", "historicalWeight": 3,
+    "briefTemplate": "Enemy troops and vehicles concentrating near {target} ({grid}). {squadron} attack with {count} aircraft; make repeated passes as flak allows, then return via the marked route."
+  },
+  {
+    "id": "t_artillery", "name": "Silence artillery positions",
+    "roles": { "attack": 2, "dive_bomber": 2.5 }, "targetKind": "artillery",
+    "minCeilingM": 700, "minVisibilityM": 4000, "altitudeBandM": [800, 2200],
+    "targetRangeKm": [10, 35], "flightSize": [2, 4], "escortable": true,
+    "payloadKind": "bombs", "historicalWeight": 2,
+    "briefTemplate": "A battery near {target} ({grid}) is shelling our forward positions. {squadron} will put it out of action. Expect light flak on the gun line."
+  },
+  {
+    "id": "t_airfield", "name": "Strike enemy airfield",
+    "roles": { "attack": 1.5, "level_bomber": 2, "dive_bomber": 1.5, "fighter": 0.3 }, "targetKind": "airfield",
+    "minCeilingM": 1000, "minVisibilityM": 5000, "altitudeBandM": [1200, 3500],
+    "targetRangeKm": [25, 80], "flightSize": [3, 6], "escortable": true,
+    "payloadKind": "bombs", "historicalWeight": 1.5,
+    "briefTemplate": "{squadron} will strike the airfield at {target} ({grid}) with {count} aircraft. Crater the working surface and burn dispersed aircraft. Flak is certain — one pass, then out."
+  },
+  {
+    "id": "t_rail", "name": "Interdict rail traffic",
+    "roles": { "attack": 2, "level_bomber": 2, "dive_bomber": 1.5 }, "targetKind": "rail",
+    "minCeilingM": 800, "minVisibilityM": 4000, "altitudeBandM": [900, 2600],
+    "targetRangeKm": [20, 70], "flightSize": [2, 5], "escortable": true,
+    "payloadKind": "bombs", "historicalWeight": 2,
+    "briefTemplate": "Rail movement reported through {target} ({grid}). {squadron} cut the line and destroy any rolling stock caught on it."
+  },
+  {
+    "id": "t_convoy", "name": "Attack road convoy",
+    "roles": { "attack": 2.5, "fighter": 0.5, "dive_bomber": 1.5 }, "targetKind": "convoy",
+    "minCeilingM": 500, "minVisibilityM": 3000, "altitudeBandM": [500, 1500],
+    "targetRangeKm": [12, 50], "flightSize": [2, 4], "escortable": true,
+    "payloadKind": "rockets", "historicalWeight": 2,
+    "briefTemplate": "Supply column moving near {target} ({grid}). {squadron} attack along the road axis; lead vehicles first to block the route."
+  },
+  {
+    "id": "t_bridge", "name": "Drop the bridge",
+    "roles": { "level_bomber": 2, "dive_bomber": 2.5 }, "targetKind": "bridge",
+    "minCeilingM": 1200, "minVisibilityM": 6000, "altitudeBandM": [1500, 3500],
+    "targetRangeKm": [20, 70], "flightSize": [3, 6], "escortable": true,
+    "payloadKind": "bombs", "historicalWeight": 1,
+    "briefTemplate": "The crossing at {target} ({grid}) feeds the enemy build-up. {squadron} will drop it. Precision matters more than tonnage."
+  },
+  {
+    "id": "t_shipping", "name": "Attack river traffic",
+    "roles": { "attack": 1.5, "dive_bomber": 1.5, "level_bomber": 1 }, "targetKind": "shipping",
+    "minCeilingM": 700, "minVisibilityM": 5000, "altitudeBandM": [700, 2000],
+    "targetRangeKm": [10, 45], "flightSize": [2, 4], "escortable": true,
+    "payloadKind": "bombs", "historicalWeight": 0.8,
+    "briefTemplate": "Barges and ferries are working the river near {target} ({grid}). {squadron} sink what you find; watch for flak barges among them."
+  },
+  {
+    "id": "t_recon", "name": "Photo reconnaissance",
+    "roles": { "recon": 3, "level_bomber": 0.8, "fighter": 0.4 }, "targetKind": "recon_area",
+    "minCeilingM": 1500, "minVisibilityM": 8000, "altitudeBandM": [3000, 6000],
+    "targetRangeKm": [25, 90], "flightSize": [1, 2],
+    "payloadKind": "camera", "historicalWeight": 1.2,
+    "briefTemplate": "Army intelligence needs coverage of {target} ({grid}). {squadron} fly the camera run straight and level at {alt} m — do not engage, bring the film home."
+  },
+  {
+    "id": "t_sector_sweep", "name": "Sweep the front sector",
+    "roles": { "fighter": 2 }, "targetKind": "front_sector",
+    "minCeilingM": 600, "minVisibilityM": 3500, "altitudeBandM": [1500, 4000],
+    "targetRangeKm": [15, 55], "flightSize": [2, 6],
+    "payloadKind": "guns", "historicalWeight": 1.8,
+    "briefTemplate": "{squadron} sweep the sector around {target} ({grid}) ahead of ground operations. Clear the air, strafe targets of opportunity only if fuel and ammunition allow."
+  },
+  {
+    "id": "t_bomber_raid", "name": "Level bombing raid",
+    "roles": { "level_bomber": 3 }, "targetKind": "ground_units",
+    "minCeilingM": 1500, "minVisibilityM": 6000, "altitudeBandM": [2500, 4500],
+    "targetRangeKm": [25, 85], "flightSize": [3, 6], "escortable": true,
+    "payloadKind": "bombs", "historicalWeight": 2,
+    "briefTemplate": "{squadron} will bomb concentrations at {target} ({grid}) from {alt} m in formation. Bombardiers take their timing from the lead aircraft."
+  },
+  {
+    "id": "t_ferry", "name": "Ferry replacement aircraft",
+    "roles": { "fighter": 0.3, "attack": 0.3, "level_bomber": 0.3 }, "targetKind": "ferry",
+    "minCeilingM": 400, "minVisibilityM": 3000, "altitudeBandM": [800, 2000],
+    "targetRangeKm": [30, 90], "flightSize": [1, 3],
+    "payloadKind": "guns", "historicalWeight": 0.4,
+    "briefTemplate": "Quiet day's work: {squadron} ferry aircraft via {target} ({grid}). Weather and navigation are the enemy today — no heroics."
+  },
+  {
+    "id": "t_night_harassment", "name": "Night harassment raid",
+    "roles": { "level_bomber": 1 }, "targetKind": "ground_units",
+    "minCeilingM": 400, "minVisibilityM": 2000, "altitudeBandM": [500, 1200],
+    "targetRangeKm": [8, 30], "flightSize": [1, 2], "night": true,
+    "payloadKind": "bombs", "historicalWeight": 0.6,
+    "briefTemplate": "{squadron} work the enemy's rear near {target} ({grid}) through the night — single aircraft, throttled back, a bomb at a time. Let no one sleep."
+  }
+]

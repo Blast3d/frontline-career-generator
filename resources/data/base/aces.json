@@ -1,0 +1,79 @@
+[
+  {
+    "id": "ace_v_orlov",
+    "name": "V. Orlov",
+    "squadronId": "vvs_512iap",
+    "victoriesAtStart": 9,
+    "skill": 0.82
+  },
+  {
+    "id": "ace_p_grachev",
+    "name": "P. Grachev",
+    "squadronId": "vvs_237iap",
+    "victoriesAtStart": 6,
+    "skill": 0.76
+  },
+  {
+    "id": "ace_h_brandt",
+    "name": "H. Brandt",
+    "squadronId": "lw_jg52_i",
+    "victoriesAtStart": 34,
+    "skill": 0.9
+  },
+  {
+    "id": "ace_k_vogel",
+    "name": "K. Vogel",
+    "squadronId": "lw_jg3_ii",
+    "victoriesAtStart": 21,
+    "skill": 0.85
+  },
+  {
+    "id": "ace_us_whitmore",
+    "name": "D. Whitmore",
+    "squadronId": "us_352fg",
+    "victoriesAtStart": 11,
+    "skill": 0.86
+  },
+  {
+    "id": "ace_us_callahan",
+    "name": "R. Callahan",
+    "squadronId": "us_366fg",
+    "victoriesAtStart": 6,
+    "skill": 0.78
+  },
+  {
+    "id": "ace_us_kowalczyk",
+    "name": "T. Kowalczyk",
+    "squadronId": "us_404fg",
+    "victoriesAtStart": 4,
+    "skill": 0.74
+  },
+  {
+    "id": "ace_us_vance",
+    "name": "E. Vance",
+    "squadronId": "us_370fg",
+    "victoriesAtStart": 5,
+    "skill": 0.75
+  },
+  {
+    "id": "ace_lw_hartwig",
+    "name": "W. Hartwig",
+    "squadronId": "lw_jg26_i",
+    "victoriesAtStart": 52,
+    "skill": 0.9
+  },
+  {
+    "id": "ace_lw_brenner",
+    "name": "K. Brenner",
+    "squadronId": "lw_jg27_ii",
+    "victoriesAtStart": 27,
+    "skill": 0.84
+  },
+  {
+    "id": "ace_us_mercer",
+    "name": "G. Mercer",
+    "squadronId": "us_354fg",
+    "victoriesAtStart": 14,
+    "skill": 0.88
+  }
+]

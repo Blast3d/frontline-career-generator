@@ -1,0 +1,248 @@
+[
+  {
+    "id": "ev_uranus",
+    "date": "1942-11-19",
+    "mapId": "stalingrad",
+    "title": "Operation Uranus opens \u2014 Soviet offensive north-west of Stalingrad",
+    "text": "Massed artillery and tank corps strike the Romanian-held flanks along the Don. Front-line units report breakthroughs toward Kalach.",
+    "effects": {
+      "frontShiftKm": 12,
+      "tempoDelta": {
+        "allied": 0.25,
+        "axis": 0.1
+      },
+      "supplyDelta": {
+        "axis": -0.05
+      }
+    }
+  },
+  {
+    "id": "ev_uranus_south",
+    "date": "1942-11-20",
+    "mapId": "stalingrad",
+    "title": "Southern pincer attacks below Stalingrad",
+    "text": "A second Soviet thrust drives north-west from the lake district toward the Karpovka valley.",
+    "effects": {
+      "frontShiftKm": 8,
+      "tempoDelta": {
+        "allied": 0.15
+      }
+    }
+  },
+  {
+    "id": "ev_kalach",
+    "date": "1942-11-23",
+    "mapId": "stalingrad",
+    "title": "Pincers meet at Kalach \u2014 6th Army encircled",
+    "text": "Soviet spearheads link up on the Don. Some 250,000 Axis troops are cut off in the Stalingrad pocket. Luftwaffe transport units are ordered to supply the pocket by air.",
+    "effects": {
+      "frontShiftKm": 6,
+      "supplyDelta": {
+        "axis": -0.18
+      },
+      "tempoDelta": {
+        "axis": 0.2
+      }
+    }
+  },
+  {
+    "id": "ev_airlift",
+    "date": "1942-11-25",
+    "mapId": "stalingrad",
+    "title": "Airlift into the pocket begins",
+    "text": "Ju 52 and He 111 units start round-the-clock supply flights into Pitomnik. Soviet fighter regiments are tasked with the blockade.",
+    "effects": {
+      "tempoDelta": {
+        "allied": 0.1,
+        "axis": 0.1
+      }
+    }
+  },
+  {
+    "id": "ev_wintergewitter",
+    "date": "1942-12-12",
+    "mapId": "stalingrad",
+    "title": "Operation Winter Storm \u2014 relief attempt from Kotelnikovo",
+    "text": "Panzer divisions strike north-east along the railway toward the pocket. Heavy fighting on the Myshkova line; every serviceable aircraft is committed.",
+    "effects": {
+      "frontShiftKm": -6,
+      "tempoDelta": {
+        "axis": 0.3,
+        "allied": 0.2
+      }
+    }
+  },
+  {
+    "id": "ev_myshkova",
+    "date": "1942-12-23",
+    "mapId": "stalingrad",
+    "title": "Relief attempt halted on the Myshkova",
+    "text": "The drive stalls fifty kilometres short of the pocket and is called off. Soviet armies turn on the relief force and the airfields behind it.",
+    "effects": {
+      "frontShiftKm": 10,
+      "supplyDelta": {
+        "axis": -0.08
+      }
+    }
+  },
+  {
+    "id": "ev_tatsinskaya",
+    "date": "1942-12-24",
+    "mapId": "stalingrad",
+    "title": "Soviet tanks raid Tatsinskaya airfield",
+    "text": "A deep armoured raid overruns the main transport base; aircraft take off under fire. The airlift's western terminus shifts further out.",
+    "effects": {
+      "supplyDelta": {
+        "axis": -0.1
+      },
+      "tempoDelta": {
+        "allied": 0.1
+      }
+    }
+  },
+  {
+    "id": "ev_koltso",
+    "date": "1943-01-10",
+    "mapId": "stalingrad",
+    "title": "Operation Ring \u2014 final reduction of the pocket begins",
+    "text": "Soviet artillery opens the assault on the pocket's western face. Pitomnik falls within the week; the airlift collapses.",
+    "effects": {
+      "frontShiftKm": 10,
+      "supplyDelta": {
+        "axis": -0.2
+      },
+      "tempoDelta": {
+        "allied": 0.2
+      }
+    }
+  },
+  {
+    "id": "ev_wacht",
+    "date": "1944-12-16",
+    "mapId": "rheinland",
+    "title": "German offensive opens in the Ardennes",
+    "text": "Before dawn, massed artillery falls on the quiet Ardennes sector and panzer columns push west through the fog. Weather grounds most Allied air power.",
+    "effects": {
+      "frontShiftKm": -8,
+      "tempoDelta": {
+        "axis": 0.3,
+        "allied": 0.2
+      },
+      "supplyDelta": {
+        "allied": -0.05
+      }
+    }
+  },
+  {
+    "id": "ev_meuse_drive",
+    "date": "1944-12-18",
+    "mapId": "rheinland",
+    "title": "Spearheads press toward the Meuse",
+    "text": "Enemy armour bypasses St. Vith and drives for the river crossings. Every flyable aircraft is wanted over the Bulge the moment the weather lifts.",
+    "effects": {
+      "frontShiftKm": -6,
+      "tempoDelta": {
+        "axis": 0.15
+      }
+    }
+  },
+  {
+    "id": "ev_bastogne_holds",
+    "date": "1944-12-22",
+    "mapId": "rheinland",
+    "title": "Bastogne surrounded \u2014 garrison refuses surrender",
+    "text": "The crossroads town holds out encircled. Air resupply is planned as soon as the sky opens.",
+    "effects": {
+      "tempoDelta": {
+        "allied": 0.1
+      }
+    }
+  },
+  {
+    "id": "ev_clear_skies",
+    "date": "1944-12-23",
+    "mapId": "rheinland",
+    "title": "The weather breaks \u2014 Allied air power unleashed",
+    "text": "A Russian High sweeps in cold, clear air. Fighter-bombers swarm the Bulge's roads; transports drop supplies into Bastogne.",
+    "effects": {
+      "tempoDelta": {
+        "allied": 0.35
+      },
+      "supplyDelta": {
+        "axis": -0.08
+      }
+    }
+  },
+  {
+    "id": "ev_highwater",
+    "date": "1944-12-26",
+    "mapId": "rheinland",
+    "title": "Relief column reaches Bastogne \u2014 the tide turns",
+    "text": "Armoured relief breaks through to the town as the German drive stalls short of the Meuse, out of fuel and under constant air attack.",
+    "effects": {
+      "frontShiftKm": 4,
+      "supplyDelta": {
+        "axis": -0.06
+      }
+    }
+  },
+  {
+    "id": "ev_bodenplatte",
+    "date": "1945-01-01",
+    "mapId": "rheinland",
+    "title": "Operation Bodenplatte \u2014 mass Luftwaffe strike on Allied airfields",
+    "text": "At first light, hundreds of German fighters hit airfields across Belgium and Holland. Losses are heavy on the ground \u2014 and heavier still among the irreplaceable German pilots.",
+    "effects": {
+      "tempoDelta": {
+        "axis": 0.4,
+        "allied": 0.25
+      },
+      "supplyDelta": {
+        "allied": -0.04,
+        "axis": -0.12
+      }
+    }
+  },
+  {
+    "id": "ev_houffalize",
+    "date": "1945-01-16",
+    "mapId": "rheinland",
+    "title": "First and Third Armies link up at Houffalize",
+    "text": "The Bulge is pinched off at its waist. What remains of the salient is ground away in the snow.",
+    "effects": {
+      "frontShiftKm": 8,
+      "tempoDelta": {
+        "allied": 0.1
+      }
+    }
+  },
+  {
+    "id": "ev_bulge_erased",
+    "date": "1945-01-28",
+    "mapId": "rheinland",
+    "title": "The Ardennes salient is erased",
+    "text": "The front stands where it did in mid-December. The enemy has spent his last armoured reserve in the West.",
+    "effects": {
+      "frontShiftKm": 4,
+      "supplyDelta": {
+        "axis": -0.08
+      }
+    }
+  },
+  {
+    "id": "ev_grenade",
+    "date": "1945-02-23",
+    "mapId": "rheinland",
+    "title": "Operation Grenade \u2014 Ninth Army crosses the Roer",
+    "text": "After weeks waiting out the flooded river, the assault crossings go in. The drive to the Rhine begins.",
+    "effects": {
+      "frontShiftKm": 9,
+      "tempoDelta": {
+        "allied": 0.2
+      },
+      "supplyDelta": {
+        "axis": -0.1
+      }
+    }
+  }
+]

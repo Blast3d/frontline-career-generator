@@ -1,0 +1,608 @@
+[
+  {
+    "id": "lagg3s29",
+    "name": "LaGG-3 ser.29",
+    "side": "allied",
+    "roles": [
+      "fighter"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\lagg3s29.txt",
+    "model": "graphics\\planes\\lagg3s29\\lagg3s29.mgm",
+    "cruiseKph": 400,
+    "maxAltM": 8500,
+    "contentPack": "BOS",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "Cannon and MG (standard)",
+        "kind": "guns",
+        "wmMask": 1
+      },
+      {
+        "id": 4,
+        "name": "2 \u00d7 FAB-50 bombs",
+        "kind": "bombs",
+        "wmMask": 17
+      },
+      {
+        "id": 8,
+        "name": "6 \u00d7 ROS-82 rockets",
+        "kind": "rockets",
+        "wmMask": 257
+      }
+    ],
+    "availableFrom": "1942-08-01"
+  },
+  {
+    "id": "yak1s69",
+    "name": "Yak-1 ser.69",
+    "side": "allied",
+    "roles": [
+      "fighter"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\yak1s69.txt",
+    "model": "graphics\\planes\\yak1s69\\yak1s69.mgm",
+    "cruiseKph": 420,
+    "maxAltM": 9000,
+    "contentPack": "BOS",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "Cannon and MG (standard)",
+        "kind": "guns",
+        "wmMask": 1
+      },
+      {
+        "id": 2,
+        "name": "2 \u00d7 FAB-50 bombs",
+        "kind": "bombs",
+        "wmMask": 5
+      }
+    ],
+    "availableFrom": "1942-08-01"
+  },
+  {
+    "id": "la5s8",
+    "name": "La-5 ser.8",
+    "side": "allied",
+    "roles": [
+      "fighter"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\la5s8.txt",
+    "model": "graphics\\planes\\la5s8\\la5s8.mgm",
+    "cruiseKph": 430,
+    "maxAltM": 9500,
+    "contentPack": "BOS",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "Two ShVAK cannon (standard)",
+        "kind": "guns",
+        "wmMask": 1
+      },
+      {
+        "id": 1,
+        "name": "2 \u00d7 FAB-50 bombs",
+        "kind": "bombs",
+        "wmMask": 3
+      }
+    ],
+    "availableFrom": "1942-10-15"
+  },
+  {
+    "id": "il2m42",
+    "name": "Il-2 mod.1942",
+    "side": "allied",
+    "roles": [
+      "attack"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\il2m42.txt",
+    "model": "graphics\\planes\\il2m42\\il2m42.mgm",
+    "cruiseKph": 340,
+    "maxAltM": 5500,
+    "contentPack": "BOS",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "Guns only",
+        "kind": "guns",
+        "wmMask": 1
+      },
+      {
+        "id": 4,
+        "name": "4 \u00d7 FAB-50, 8 \u00d7 ROS-82",
+        "kind": "mixed",
+        "wmMask": 65
+      },
+      {
+        "id": 10,
+        "name": "6 \u00d7 FAB-100",
+        "kind": "bombs",
+        "wmMask": 1025
+      },
+      {
+        "id": 16,
+        "name": "8 \u00d7 ROS-82 rockets",
+        "kind": "rockets",
+        "wmMask": 66049
+      }
+    ],
+    "availableFrom": "1942-08-01"
+  },
+  {
+    "id": "pe2s87",
+    "name": "Pe-2 ser.87",
+    "side": "allied",
+    "roles": [
+      "level_bomber",
+      "dive_bomber",
+      "recon"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\pe2s87.txt",
+    "model": "graphics\\planes\\pe2s87\\pe2s87.mgm",
+    "cruiseKph": 400,
+    "maxAltM": 8000,
+    "contentPack": "BOS",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "6 \u00d7 FAB-100 internal",
+        "kind": "bombs",
+        "wmMask": 1
+      },
+      {
+        "id": 2,
+        "name": "2 \u00d7 FAB-250 + 4 \u00d7 FAB-100",
+        "kind": "bombs",
+        "wmMask": 5
+      },
+      {
+        "id": 5,
+        "name": "Camera fit (recon)",
+        "kind": "camera",
+        "wmMask": 33
+      }
+    ],
+    "availableFrom": "1942-08-01"
+  },
+  {
+    "id": "u2vs",
+    "name": "U-2VS night bomber",
+    "side": "allied",
+    "roles": [
+      "level_bomber",
+      "transport"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\u2vs.txt",
+    "model": "graphics\\planes\\u2vs\\u2vs.mgm",
+    "cruiseKph": 120,
+    "maxAltM": 3000,
+    "contentPack": "COLLECTOR",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "4 \u00d7 FAB-50",
+        "kind": "bombs",
+        "wmMask": 1
+      }
+    ],
+    "availableFrom": "1942-08-01"
+  },
+  {
+    "id": "bf109f4",
+    "name": "Bf 109 F-4",
+    "side": "axis",
+    "roles": [
+      "fighter"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\bf109f4.txt",
+    "model": "graphics\\planes\\bf109f4\\bf109f4.mgm",
+    "cruiseKph": 450,
+    "maxAltM": 10500,
+    "contentPack": "BOS",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "Cannon and MG (standard)",
+        "kind": "guns",
+        "wmMask": 1
+      },
+      {
+        "id": 2,
+        "name": "1 \u00d7 SC 250 bomb",
+        "kind": "bombs",
+        "wmMask": 5
+      }
+    ],
+    "availableFrom": "1942-08-01"
+  },
+  {
+    "id": "bf109g2",
+    "name": "Bf 109 G-2",
+    "side": "axis",
+    "roles": [
+      "fighter"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\bf109g2.txt",
+    "model": "graphics\\planes\\bf109g2\\bf109g2.mgm",
+    "cruiseKph": 460,
+    "maxAltM": 11000,
+    "contentPack": "BOS",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "Cannon and MG (standard)",
+        "kind": "guns",
+        "wmMask": 1
+      },
+      {
+        "id": 2,
+        "name": "1 \u00d7 SC 250 bomb",
+        "kind": "bombs",
+        "wmMask": 5
+      }
+    ],
+    "availableFrom": "1942-09-01"
+  },
+  {
+    "id": "fw190a3",
+    "name": "Fw 190 A-3",
+    "side": "axis",
+    "roles": [
+      "fighter",
+      "attack"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\fw190a3.txt",
+    "model": "graphics\\planes\\fw190a3\\fw190a3.mgm",
+    "cruiseKph": 450,
+    "maxAltM": 10000,
+    "contentPack": "BOS",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "Cannon and MG (standard)",
+        "kind": "guns",
+        "wmMask": 1
+      },
+      {
+        "id": 3,
+        "name": "1 \u00d7 SC 250 bomb",
+        "kind": "bombs",
+        "wmMask": 9
+      }
+    ],
+    "availableFrom": "1942-11-01"
+  },
+  {
+    "id": "ju87d3",
+    "name": "Ju 87 D-3",
+    "side": "axis",
+    "roles": [
+      "dive_bomber",
+      "attack"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\ju87d3.txt",
+    "model": "graphics\\planes\\ju87d3\\ju87d3.mgm",
+    "cruiseKph": 300,
+    "maxAltM": 7000,
+    "contentPack": "BOS",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "1 \u00d7 SC 250",
+        "kind": "bombs",
+        "wmMask": 1
+      },
+      {
+        "id": 3,
+        "name": "1 \u00d7 SC 500 + 4 \u00d7 SC 50",
+        "kind": "bombs",
+        "wmMask": 9
+      }
+    ],
+    "availableFrom": "1942-08-01"
+  },
+  {
+    "id": "ju88a4",
+    "name": "Ju 88 A-4",
+    "side": "axis",
+    "roles": [
+      "level_bomber",
+      "recon"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\ju88a4.txt",
+    "model": "graphics\\planes\\ju88a4\\ju88a4.mgm",
+    "cruiseKph": 380,
+    "maxAltM": 8000,
+    "contentPack": "BOS",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "28 \u00d7 SC 50 internal",
+        "kind": "bombs",
+        "wmMask": 1
+      },
+      {
+        "id": 4,
+        "name": "4 \u00d7 SC 250 external",
+        "kind": "bombs",
+        "wmMask": 17
+      },
+      {
+        "id": 7,
+        "name": "Camera fit (recon)",
+        "kind": "camera",
+        "wmMask": 129
+      }
+    ],
+    "availableFrom": "1942-08-01"
+  },
+  {
+    "id": "he111h6",
+    "name": "He 111 H-6",
+    "side": "axis",
+    "roles": [
+      "level_bomber",
+      "transport"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\he111h6.txt",
+    "model": "graphics\\planes\\he111h6\\he111h6.mgm",
+    "cruiseKph": 340,
+    "maxAltM": 7500,
+    "contentPack": "BOS",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "8 \u00d7 SC 250 internal",
+        "kind": "bombs",
+        "wmMask": 1
+      },
+      {
+        "id": 2,
+        "name": "2 \u00d7 SC 1000 external",
+        "kind": "bombs",
+        "wmMask": 5
+      }
+    ],
+    "availableFrom": "1942-08-01"
+  },
+  {
+    "id": "p47d28",
+    "name": "P-47D-28",
+    "side": "allied",
+    "roles": [
+      "fighter",
+      "attack"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\p47d28.txt",
+    "model": "graphics\\planes\\p47d28\\p47d28.mgm",
+    "cruiseKph": 450,
+    "maxAltM": 11500,
+    "contentPack": "BOBP",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "Eight .50 cal MGs (standard)",
+        "kind": "guns",
+        "wmMask": 1
+      },
+      {
+        "id": 6,
+        "name": "2 \u00d7 500 lb + 1 \u00d7 1000 lb bombs",
+        "kind": "bombs",
+        "wmMask": 65
+      },
+      {
+        "id": 12,
+        "name": "10 \u00d7 M8 rockets",
+        "kind": "rockets",
+        "wmMask": 4097
+      },
+      {
+        "id": 16,
+        "name": "2 \u00d7 500 lb + 6 \u00d7 M8 rockets",
+        "kind": "mixed",
+        "wmMask": 65537
+      }
+    ],
+    "availableFrom": "1944-08-01"
+  },
+  {
+    "id": "p51d15",
+    "name": "P-51D-15",
+    "side": "allied",
+    "roles": [
+      "fighter"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\p51d15.txt",
+    "model": "graphics\\planes\\p51d15\\p51d15.mgm",
+    "cruiseKph": 470,
+    "maxAltM": 12500,
+    "contentPack": "BOBP",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "Six .50 cal MGs (standard)",
+        "kind": "guns",
+        "wmMask": 1
+      },
+      {
+        "id": 4,
+        "name": "2 \u00d7 500 lb bombs",
+        "kind": "bombs",
+        "wmMask": 17
+      }
+    ],
+    "availableFrom": "1944-09-01"
+  },
+  {
+    "id": "p38j25",
+    "name": "P-38J-25",
+    "side": "allied",
+    "roles": [
+      "fighter",
+      "attack"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\p38j25.txt",
+    "model": "graphics\\planes\\p38j25\\p38j25.mgm",
+    "cruiseKph": 440,
+    "maxAltM": 12000,
+    "contentPack": "BOBP",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "Cannon and four .50s (standard)",
+        "kind": "guns",
+        "wmMask": 1
+      },
+      {
+        "id": 3,
+        "name": "2 \u00d7 1000 lb bombs",
+        "kind": "bombs",
+        "wmMask": 9
+      },
+      {
+        "id": 8,
+        "name": "10 \u00d7 M8 rockets",
+        "kind": "rockets",
+        "wmMask": 257
+      }
+    ],
+    "availableFrom": "1944-08-15"
+  },
+  {
+    "id": "bf109g14",
+    "name": "Bf 109 G-14",
+    "side": "axis",
+    "roles": [
+      "fighter"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\bf109g14.txt",
+    "model": "graphics\\planes\\bf109g14\\bf109g14.mgm",
+    "cruiseKph": 460,
+    "maxAltM": 11500,
+    "contentPack": "BOBP",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "Cannon and MG (standard)",
+        "kind": "guns",
+        "wmMask": 1
+      },
+      {
+        "id": 2,
+        "name": "1 \u00d7 SC 250 bomb",
+        "kind": "bombs",
+        "wmMask": 5
+      }
+    ],
+    "availableFrom": "1944-07-01"
+  },
+  {
+    "id": "bf109k4",
+    "name": "Bf 109 K-4",
+    "side": "axis",
+    "roles": [
+      "fighter"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\bf109k4.txt",
+    "model": "graphics\\planes\\bf109k4\\bf109k4.mgm",
+    "cruiseKph": 480,
+    "maxAltM": 12500,
+    "contentPack": "BOBP",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "MK 108 and MGs (standard)",
+        "kind": "guns",
+        "wmMask": 1
+      }
+    ],
+    "availableFrom": "1944-10-15"
+  },
+  {
+    "id": "fw190a8",
+    "name": "Fw 190 A-8",
+    "side": "axis",
+    "roles": [
+      "fighter",
+      "attack"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\fw190a8.txt",
+    "model": "graphics\\planes\\fw190a8\\fw190a8.mgm",
+    "cruiseKph": 450,
+    "maxAltM": 10000,
+    "contentPack": "BOBP",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "Four cannon (standard)",
+        "kind": "guns",
+        "wmMask": 1
+      },
+      {
+        "id": 4,
+        "name": "1 \u00d7 SC 500 bomb",
+        "kind": "bombs",
+        "wmMask": 17
+      }
+    ],
+    "availableFrom": "1944-06-01"
+  },
+  {
+    "id": "fw190d9",
+    "name": "Fw 190 D-9",
+    "side": "axis",
+    "roles": [
+      "fighter"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\fw190d9.txt",
+    "model": "graphics\\planes\\fw190d9\\fw190d9.mgm",
+    "cruiseKph": 470,
+    "maxAltM": 11500,
+    "contentPack": "BOBP",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "Cannon and MG (standard)",
+        "kind": "guns",
+        "wmMask": 1
+      },
+      {
+        "id": 2,
+        "name": "1 \u00d7 SC 500 bomb",
+        "kind": "bombs",
+        "wmMask": 5
+      }
+    ],
+    "availableFrom": "1944-09-15"
+  },
+  {
+    "id": "p51b5",
+    "name": "P-51B-5",
+    "side": "allied",
+    "roles": [
+      "fighter"
+    ],
+    "script": "LuaScripts\\WorldObjects\\Planes\\p51b5.txt",
+    "model": "graphics\\planes\\p51b5\\p51b5.mgm",
+    "cruiseKph": 450,
+    "maxAltM": 12500,
+    "contentPack": "BON",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "Four .50 cal MGs (standard)",
+        "kind": "guns",
+        "wmMask": 1
+      },
+      {
+        "id": 2,
+        "name": "2 \u00d7 500 lb bombs",
+        "kind": "bombs",
+        "wmMask": 5
+      }
+    ],
+    "availableFrom": "1943-12-01"
+  }
+]

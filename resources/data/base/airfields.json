@@ -1,0 +1,236 @@
+[
+  {
+    "id": "af_verkhnyaya_akhtuba",
+    "name": "Verkhnyaya Akhtuba",
+    "mapId": "stalingrad",
+    "x": 125000,
+    "z": 289000,
+    "heading": 270,
+    "side": "allied"
+  },
+  {
+    "id": "af_srednyaya_akhtuba",
+    "name": "Srednyaya Akhtuba",
+    "mapId": "stalingrad",
+    "x": 117000,
+    "z": 296000,
+    "heading": 250,
+    "side": "allied"
+  },
+  {
+    "id": "af_leninsk",
+    "name": "Leninsk",
+    "mapId": "stalingrad",
+    "x": 112000,
+    "z": 294000,
+    "heading": 90,
+    "side": "allied"
+  },
+  {
+    "id": "af_beketovka",
+    "name": "Beketovka strip",
+    "mapId": "stalingrad",
+    "x": 96000,
+    "z": 251000,
+    "heading": 180,
+    "side": "allied"
+  },
+  {
+    "id": "af_kachalinskaya",
+    "name": "Kachalinskaya",
+    "mapId": "stalingrad",
+    "x": 156000,
+    "z": 216000,
+    "heading": 120,
+    "side": "allied"
+  },
+  {
+    "id": "af_pichuga",
+    "name": "Pichuga",
+    "mapId": "stalingrad",
+    "x": 146000,
+    "z": 254000,
+    "heading": 300,
+    "side": "allied"
+  },
+  {
+    "id": "af_gumrak",
+    "name": "Gumrak",
+    "mapId": "stalingrad",
+    "x": 123500,
+    "z": 243000,
+    "heading": 100,
+    "side": "axis"
+  },
+  {
+    "id": "af_pitomnik",
+    "name": "Pitomnik",
+    "mapId": "stalingrad",
+    "x": 119000,
+    "z": 228000,
+    "heading": 80,
+    "side": "axis"
+  },
+  {
+    "id": "af_karpovka",
+    "name": "Karpovka",
+    "mapId": "stalingrad",
+    "x": 111000,
+    "z": 215000,
+    "heading": 270,
+    "side": "axis"
+  },
+  {
+    "id": "af_oblivskaya",
+    "name": "Oblivskaya",
+    "mapId": "stalingrad",
+    "x": 101000,
+    "z": 121000,
+    "heading": 90,
+    "side": "axis"
+  },
+  {
+    "id": "af_morozovsk",
+    "name": "Morozovsk",
+    "mapId": "stalingrad",
+    "x": 87000,
+    "z": 94000,
+    "heading": 60,
+    "side": "axis"
+  },
+  {
+    "id": "af_tatsinskaya",
+    "name": "Tatsinskaya",
+    "mapId": "stalingrad",
+    "x": 73000,
+    "z": 58000,
+    "heading": 90,
+    "side": "axis"
+  },
+  {
+    "id": "af_kotelnikovo",
+    "name": "Kotelnikovo",
+    "mapId": "stalingrad",
+    "x": 37000,
+    "z": 172000,
+    "heading": 120,
+    "side": "axis"
+  },
+  {
+    "id": "af_y29_asch",
+    "name": "Y-29 Asch",
+    "mapId": "rheinland",
+    "x": 165000,
+    "z": 148000,
+    "heading": 240,
+    "side": "allied"
+  },
+  {
+    "id": "af_y32_ophoven",
+    "name": "Y-32 Ophoven",
+    "mapId": "rheinland",
+    "x": 172000,
+    "z": 146000,
+    "heading": 60,
+    "side": "allied"
+  },
+  {
+    "id": "af_a92_st_trond",
+    "name": "A-92 Sint-Truiden",
+    "mapId": "rheinland",
+    "x": 158000,
+    "z": 122000,
+    "heading": 270,
+    "side": "allied"
+  },
+  {
+    "id": "af_a89_le_culot",
+    "name": "A-89 Le Culot",
+    "mapId": "rheinland",
+    "x": 150000,
+    "z": 96000,
+    "heading": 90,
+    "side": "allied"
+  },
+  {
+    "id": "af_a78_florennes",
+    "name": "A-78 Florennes",
+    "mapId": "rheinland",
+    "x": 110000,
+    "z": 78000,
+    "heading": 120,
+    "side": "allied"
+  },
+  {
+    "id": "af_a84_chievres",
+    "name": "A-84 Chi\u00e8vres",
+    "mapId": "rheinland",
+    "x": 150000,
+    "z": 52000,
+    "heading": 90,
+    "side": "allied"
+  },
+  {
+    "id": "af_b78_eindhoven",
+    "name": "B-78 Eindhoven",
+    "mapId": "rheinland",
+    "x": 205000,
+    "z": 132000,
+    "heading": 40,
+    "side": "allied"
+  },
+  {
+    "id": "af_rheine",
+    "name": "Rheine",
+    "mapId": "rheinland",
+    "x": 262000,
+    "z": 252000,
+    "heading": 70,
+    "side": "axis"
+  },
+  {
+    "id": "af_hopsten",
+    "name": "Hopsten",
+    "mapId": "rheinland",
+    "x": 268000,
+    "z": 246000,
+    "heading": 90,
+    "side": "axis"
+  },
+  {
+    "id": "af_handorf",
+    "name": "M\u00fcnster-Handorf",
+    "mapId": "rheinland",
+    "x": 252000,
+    "z": 262000,
+    "heading": 110,
+    "side": "axis"
+  },
+  {
+    "id": "af_koeln_wahn",
+    "name": "K\u00f6ln-Wahn",
+    "mapId": "rheinland",
+    "x": 118000,
+    "z": 196000,
+    "heading": 80,
+    "side": "axis"
+  },
+  {
+    "id": "af_bonn_hangelar",
+    "name": "Bonn-Hangelar",
+    "mapId": "rheinland",
+    "x": 106000,
+    "z": 198000,
+    "heading": 100,
+    "side": "axis"
+  },
+  {
+    "id": "af_guetersloh",
+    "name": "G\u00fctersloh",
+    "mapId": "rheinland",
+    "x": 244000,
+    "z": 300000,
+    "heading": 90,
+    "side": "axis"
+  }
+]

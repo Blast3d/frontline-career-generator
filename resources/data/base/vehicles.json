@@ -1,0 +1,261 @@
+[
+  {
+    "id": "gaz_aa",
+    "name": "GAZ-AA truck",
+    "side": "allied",
+    "kind": "truck",
+    "script": "LuaScripts\\WorldObjects\\vehicles\\gaz-aa.txt",
+    "model": "graphics\\artillery\\gaz-aa\\gaz-aa.mgm",
+    "contentPack": "BOS",
+    "mapIds": [
+      "stalingrad"
+    ]
+  },
+  {
+    "id": "t34_76",
+    "name": "T-34-76 tank",
+    "side": "allied",
+    "kind": "armor",
+    "script": "LuaScripts\\WorldObjects\\vehicles\\t34-76stz.txt",
+    "model": "graphics\\vehicles\\t34-76stz\\t34-76stz.mgm",
+    "contentPack": "BOS",
+    "mapIds": [
+      "stalingrad"
+    ]
+  },
+  {
+    "id": "zis5_52k",
+    "name": "52-K 85mm AA gun",
+    "side": "allied",
+    "kind": "aaa",
+    "script": "LuaScripts\\WorldObjects\\vehicles\\52k.txt",
+    "model": "graphics\\artillery\\52k\\52k.mgm",
+    "contentPack": "BOS",
+    "mapIds": [
+      "stalingrad"
+    ]
+  },
+  {
+    "id": "mg_61k",
+    "name": "61-K 37mm AA gun",
+    "side": "allied",
+    "kind": "aaa",
+    "script": "LuaScripts\\WorldObjects\\vehicles\\61k.txt",
+    "model": "graphics\\artillery\\61k\\61k.mgm",
+    "contentPack": "BOS",
+    "mapIds": [
+      "stalingrad"
+    ]
+  },
+  {
+    "id": "zis3_gun",
+    "name": "ZiS-3 76mm field gun",
+    "side": "allied",
+    "kind": "artillery",
+    "script": "LuaScripts\\WorldObjects\\vehicles\\zis3gun.txt",
+    "model": "graphics\\artillery\\zis3gun\\zis3gun.mgm",
+    "contentPack": "BOS",
+    "mapIds": [
+      "stalingrad"
+    ]
+  },
+  {
+    "id": "sov_train",
+    "name": "Locomotive E-series",
+    "side": "allied",
+    "kind": "train",
+    "script": "LuaScripts\\WorldObjects\\Trains\\locomotive_e.txt",
+    "model": "graphics\\trains\\locomotive_e\\locomotive_e.mgm",
+    "contentPack": "BOS",
+    "mapIds": [
+      "stalingrad"
+    ]
+  },
+  {
+    "id": "sov_barge",
+    "name": "River barge",
+    "side": "allied",
+    "kind": "ship",
+    "script": "LuaScripts\\WorldObjects\\Ships\\largeboat01.txt",
+    "model": "graphics\\ships\\largeboat01\\largeboat01.mgm",
+    "contentPack": "BOS",
+    "mapIds": [
+      "stalingrad"
+    ]
+  },
+  {
+    "id": "opel_blitz",
+    "name": "Opel Blitz truck",
+    "side": "axis",
+    "kind": "truck",
+    "script": "LuaScripts\\WorldObjects\\vehicles\\opel-blitz.txt",
+    "model": "graphics\\artillery\\opel-blitz\\opel-blitz.mgm",
+    "contentPack": "BOS",
+    "mapIds": [
+      "stalingrad",
+      "rheinland"
+    ]
+  },
+  {
+    "id": "pziii_l",
+    "name": "PzKpfw III Ausf.L",
+    "side": "axis",
+    "kind": "armor",
+    "script": "LuaScripts\\WorldObjects\\vehicles\\pziii-l.txt",
+    "model": "graphics\\vehicles\\pziii-l\\pziii-l.mgm",
+    "contentPack": "BOS",
+    "mapIds": [
+      "stalingrad",
+      "rheinland"
+    ]
+  },
+  {
+    "id": "flak37",
+    "name": "Flak 37 88mm AA gun",
+    "side": "axis",
+    "kind": "aaa",
+    "script": "LuaScripts\\WorldObjects\\vehicles\\flak37.txt",
+    "model": "graphics\\artillery\\flak37\\flak37.mgm",
+    "contentPack": "BOS",
+    "mapIds": [
+      "stalingrad",
+      "rheinland"
+    ]
+  },
+  {
+    "id": "flak38",
+    "name": "Flak 38 20mm AA gun",
+    "side": "axis",
+    "kind": "aaa",
+    "script": "LuaScripts\\WorldObjects\\vehicles\\flak38.txt",
+    "model": "graphics\\artillery\\flak38\\flak38.mgm",
+    "contentPack": "BOS",
+    "mapIds": [
+      "stalingrad",
+      "rheinland"
+    ]
+  },
+  {
+    "id": "lefh18",
+    "name": "leFH 18 105mm howitzer",
+    "side": "axis",
+    "kind": "artillery",
+    "script": "LuaScripts\\WorldObjects\\vehicles\\lefh18.txt",
+    "model": "graphics\\artillery\\lefh18\\lefh18.mgm",
+    "contentPack": "BOS",
+    "mapIds": [
+      "stalingrad",
+      "rheinland"
+    ]
+  },
+  {
+    "id": "ger_train",
+    "name": "Locomotive G8",
+    "side": "axis",
+    "kind": "train",
+    "script": "LuaScripts\\WorldObjects\\Trains\\locomotive_g8.txt",
+    "model": "graphics\\trains\\locomotive_g8\\locomotive_g8.mgm",
+    "contentPack": "BOS",
+    "mapIds": [
+      "stalingrad",
+      "rheinland"
+    ]
+  },
+  {
+    "id": "ger_barge",
+    "name": "Supply barge",
+    "side": "axis",
+    "kind": "ship",
+    "script": "LuaScripts\\WorldObjects\\Ships\\largeboat02.txt",
+    "model": "graphics\\ships\\largeboat02\\largeboat02.mgm",
+    "contentPack": "BOS",
+    "mapIds": [
+      "stalingrad",
+      "rheinland"
+    ]
+  },
+  {
+    "id": "us_cckw",
+    "name": "GMC CCKW truck",
+    "side": "allied",
+    "kind": "truck",
+    "script": "LuaScripts\\WorldObjects\\vehicles\\gmc-cckw.txt",
+    "model": "graphics\\vehicles\\gmc-cckw\\gmc-cckw.mgm",
+    "contentPack": "BOBP",
+    "mapIds": [
+      "rheinland"
+    ]
+  },
+  {
+    "id": "us_sherman",
+    "name": "M4A2 Sherman",
+    "side": "allied",
+    "kind": "armor",
+    "script": "LuaScripts\\WorldObjects\\vehicles\\sherman-m4a2.txt",
+    "model": "graphics\\vehicles\\sherman-m4a2\\sherman-m4a2.mgm",
+    "contentPack": "BOBP",
+    "mapIds": [
+      "rheinland"
+    ]
+  },
+  {
+    "id": "us_m16",
+    "name": "M16 AA half-track",
+    "side": "allied",
+    "kind": "aaa",
+    "script": "LuaScripts\\WorldObjects\\vehicles\\m16.txt",
+    "model": "graphics\\vehicles\\m16\\m16.mgm",
+    "contentPack": "BOBP",
+    "mapIds": [
+      "rheinland"
+    ]
+  },
+  {
+    "id": "us_bofors",
+    "name": "Bofors 40mm AA gun",
+    "side": "allied",
+    "kind": "aaa",
+    "script": "LuaScripts\\WorldObjects\\vehicles\\bofors.txt",
+    "model": "graphics\\artillery\\bofors\\bofors.mgm",
+    "contentPack": "BOBP",
+    "mapIds": [
+      "rheinland"
+    ]
+  },
+  {
+    "id": "us_m2a1",
+    "name": "M2A1 105mm howitzer",
+    "side": "allied",
+    "kind": "artillery",
+    "script": "LuaScripts\\WorldObjects\\vehicles\\m2a1-105.txt",
+    "model": "graphics\\artillery\\m2a1-105\\m2a1-105.mgm",
+    "contentPack": "BOBP",
+    "mapIds": [
+      "rheinland"
+    ]
+  },
+  {
+    "id": "us_train",
+    "name": "Military locomotive",
+    "side": "allied",
+    "kind": "train",
+    "script": "LuaScripts\\WorldObjects\\Trains\\locomotive_e.txt",
+    "model": "graphics\\trains\\locomotive_e\\locomotive_e.mgm",
+    "contentPack": "BOS",
+    "mapIds": [
+      "rheinland"
+    ]
+  },
+  {
+    "id": "us_barge",
+    "name": "River barge",
+    "side": "allied",
+    "kind": "ship",
+    "script": "LuaScripts\\WorldObjects\\Ships\\largeboat01.txt",
+    "model": "graphics\\ships\\largeboat01\\largeboat01.mgm",
+    "contentPack": "BOS",
+    "mapIds": [
+      "rheinland"
+    ]
+  }
+]

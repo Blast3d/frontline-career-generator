@@ -1,0 +1,280 @@
+[
+  {
+    "mapId": "stalingrad",
+    "seasons": {
+      "winter": [
+        {
+          "id": "w_clear",
+          "name": "Clear and hard frost",
+          "weight": 3,
+          "cloudConfig": "winter\\00_clear_00\\sky.ini",
+          "cloudLevel": 3000,
+          "cloudHeight": 400,
+          "precType": 0,
+          "precLevel": 0,
+          "visibilityM": 40000,
+          "windMs": [
+            1,
+            5
+          ],
+          "turbulence": 0
+        },
+        {
+          "id": "w_scattered",
+          "name": "Scattered cloud",
+          "weight": 4,
+          "cloudConfig": "winter\\01_light_02\\sky.ini",
+          "cloudLevel": 1800,
+          "cloudHeight": 600,
+          "precType": 0,
+          "precLevel": 0,
+          "visibilityM": 25000,
+          "windMs": [
+            2,
+            7
+          ],
+          "turbulence": 1
+        },
+        {
+          "id": "w_overcast",
+          "name": "Grey overcast",
+          "weight": 4,
+          "cloudConfig": "winter\\03_heavy_04\\sky.ini",
+          "cloudLevel": 900,
+          "cloudHeight": 700,
+          "precType": 0,
+          "precLevel": 0,
+          "visibilityM": 12000,
+          "windMs": [
+            3,
+            9
+          ],
+          "turbulence": 2
+        },
+        {
+          "id": "w_snow",
+          "name": "Snow showers",
+          "weight": 3,
+          "cloudConfig": "winter\\04_overcast_05\\sky.ini",
+          "cloudLevel": 600,
+          "cloudHeight": 800,
+          "precType": 2,
+          "precLevel": 6,
+          "visibilityM": 6000,
+          "windMs": [
+            4,
+            11
+          ],
+          "turbulence": 3
+        },
+        {
+          "id": "w_blizzard",
+          "name": "Driving snow",
+          "weight": 1,
+          "cloudConfig": "winter\\05_overcast_08\\sky.ini",
+          "cloudLevel": 400,
+          "cloudHeight": 900,
+          "precType": 2,
+          "precLevel": 9,
+          "visibilityM": 2500,
+          "windMs": [
+            7,
+            14
+          ],
+          "turbulence": 4
+        }
+      ],
+      "autumn": [
+        {
+          "id": "a_clear",
+          "name": "Cold and clear",
+          "weight": 3,
+          "cloudConfig": "autumn\\00_clear_00\\sky.ini",
+          "cloudLevel": 2500,
+          "cloudHeight": 500,
+          "precType": 0,
+          "precLevel": 0,
+          "visibilityM": 35000,
+          "windMs": [
+            2,
+            6
+          ],
+          "turbulence": 1
+        },
+        {
+          "id": "a_rain",
+          "name": "Low cloud and rain",
+          "weight": 2,
+          "cloudConfig": "autumn\\04_overcast_05\\sky.ini",
+          "cloudLevel": 700,
+          "cloudHeight": 700,
+          "precType": 1,
+          "precLevel": 5,
+          "visibilityM": 7000,
+          "windMs": [
+            4,
+            10
+          ],
+          "turbulence": 3
+        }
+      ]
+    },
+    "temperature": {
+      "winter": [
+        -24,
+        -6
+      ],
+      "autumn": [
+        -4,
+        8
+      ]
+    }
+  },
+  {
+    "mapId": "rheinland",
+    "seasons": {
+      "winter": [
+        {
+          "id": "r_fog",
+          "name": "Fog and freezing haze",
+          "weight": 3,
+          "cloudConfig": "winter\\05_overcast_08\\sky.ini",
+          "cloudLevel": 250,
+          "cloudHeight": 500,
+          "precType": 0,
+          "precLevel": 0,
+          "visibilityM": 1800,
+          "windMs": [
+            1,
+            4
+          ],
+          "turbulence": 1
+        },
+        {
+          "id": "r_lowovercast",
+          "name": "Low overcast, drizzle",
+          "weight": 4,
+          "cloudConfig": "winter\\04_overcast_05\\sky.ini",
+          "cloudLevel": 500,
+          "cloudHeight": 800,
+          "precType": 1,
+          "precLevel": 4,
+          "visibilityM": 5000,
+          "windMs": [
+            3,
+            8
+          ],
+          "turbulence": 2
+        },
+        {
+          "id": "r_overcast",
+          "name": "Grey overcast",
+          "weight": 4,
+          "cloudConfig": "winter\\03_heavy_04\\sky.ini",
+          "cloudLevel": 900,
+          "cloudHeight": 800,
+          "precType": 0,
+          "precLevel": 0,
+          "visibilityM": 10000,
+          "windMs": [
+            3,
+            9
+          ],
+          "turbulence": 2
+        },
+        {
+          "id": "r_broken",
+          "name": "Broken cloud",
+          "weight": 3,
+          "cloudConfig": "winter\\01_light_02\\sky.ini",
+          "cloudLevel": 1500,
+          "cloudHeight": 700,
+          "precType": 0,
+          "precLevel": 0,
+          "visibilityM": 18000,
+          "windMs": [
+            3,
+            8
+          ],
+          "turbulence": 2
+        },
+        {
+          "id": "r_clearcold",
+          "name": "Clear and cold",
+          "weight": 2,
+          "cloudConfig": "winter\\00_clear_00\\sky.ini",
+          "cloudLevel": 3000,
+          "cloudHeight": 400,
+          "precType": 0,
+          "precLevel": 0,
+          "visibilityM": 35000,
+          "windMs": [
+            2,
+            6
+          ],
+          "turbulence": 1
+        },
+        {
+          "id": "r_snow",
+          "name": "Snow showers",
+          "weight": 2,
+          "cloudConfig": "winter\\04_overcast_05\\sky.ini",
+          "cloudLevel": 600,
+          "cloudHeight": 900,
+          "precType": 2,
+          "precLevel": 6,
+          "visibilityM": 4500,
+          "windMs": [
+            4,
+            11
+          ],
+          "turbulence": 3
+        }
+      ],
+      "autumn": [
+        {
+          "id": "r_a_overcast",
+          "name": "Autumn overcast and rain",
+          "weight": 3,
+          "cloudConfig": "autumn\\04_overcast_05\\sky.ini",
+          "cloudLevel": 700,
+          "cloudHeight": 800,
+          "precType": 1,
+          "precLevel": 5,
+          "visibilityM": 7000,
+          "windMs": [
+            4,
+            10
+          ],
+          "turbulence": 3
+        },
+        {
+          "id": "r_a_broken",
+          "name": "Broken cloud",
+          "weight": 3,
+          "cloudConfig": "autumn\\01_light_02\\sky.ini",
+          "cloudLevel": 1600,
+          "cloudHeight": 700,
+          "precType": 0,
+          "precLevel": 0,
+          "visibilityM": 20000,
+          "windMs": [
+            3,
+            8
+          ],
+          "turbulence": 2
+        }
+      ]
+    },
+    "temperature": {
+      "winter": [
+        -10,
+        5
+      ],
+      "autumn": [
+        2,
+        12
+      ]
+    }
+  }
+]

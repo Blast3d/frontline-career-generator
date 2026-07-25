@@ -1,0 +1,106 @@
+[
+  {
+    "id": "vvs_bravery",
+    "service": "vvs",
+    "name": "Medal for Courage",
+    "criteria": {
+      "sorties": 10
+    }
+  },
+  {
+    "id": "vvs_red_star",
+    "service": "vvs",
+    "name": "Order of the Red Star",
+    "criteria": {
+      "victories": 3
+    }
+  },
+  {
+    "id": "vvs_red_banner",
+    "service": "vvs",
+    "name": "Order of the Red Banner",
+    "criteria": {
+      "victories": 7
+    }
+  },
+  {
+    "id": "vvs_hsu",
+    "service": "vvs",
+    "name": "Hero of the Soviet Union",
+    "criteria": {
+      "victories": 15
+    }
+  },
+  {
+    "id": "lw_ekii",
+    "service": "luftwaffe",
+    "name": "Iron Cross 2nd Class",
+    "criteria": {
+      "sorties": 8
+    }
+  },
+  {
+    "id": "lw_eki",
+    "service": "luftwaffe",
+    "name": "Iron Cross 1st Class",
+    "criteria": {
+      "victories": 4
+    }
+  },
+  {
+    "id": "lw_deutsches_kreuz",
+    "service": "luftwaffe",
+    "name": "German Cross in Gold",
+    "criteria": {
+      "victories": 12
+    }
+  },
+  {
+    "id": "lw_ritterkreuz",
+    "service": "luftwaffe",
+    "name": "Knight's Cross",
+    "criteria": {
+      "victories": 25
+    }
+  },
+  {
+    "id": "us_air_medal",
+    "service": "usaaf",
+    "name": "Air Medal",
+    "criteria": {
+      "sorties": 5
+    }
+  },
+  {
+    "id": "us_dfc",
+    "service": "usaaf",
+    "name": "Distinguished Flying Cross",
+    "criteria": {
+      "victories": 3
+    }
+  },
+  {
+    "id": "us_silver_star",
+    "service": "usaaf",
+    "name": "Silver Star",
+    "criteria": {
+      "victories": 8
+    }
+  },
+  {
+    "id": "us_dsc",
+    "service": "usaaf",
+    "name": "Distinguished Service Cross",
+    "criteria": {
+      "victories": 15
+    }
+  },
+  {
+    "id": "us_moh",
+    "service": "usaaf",
+    "name": "Medal of Honor",
+    "criteria": {
+      "victories": 26
+    }
+  }
+]

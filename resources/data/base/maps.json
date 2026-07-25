@@ -1,0 +1,202 @@
+[
+  {
+    "id": "rheinland",
+    "name": "Rhineland \u2014 Ardennes & Bodenplatte, winter 1944\u201345",
+    "sizeX": 324608,
+    "sizeZ": 401408,
+    "guiMap": "rheinland-winter",
+    "seasons": {
+      "autumn": {
+        "hmap": "graphics\\LANDSCAPE_Rheinland_au\\height.hini",
+        "textures": "graphics\\LANDSCAPE_Rheinland_au\\textures.tini",
+        "forests": "graphics\\LANDSCAPE_Rheinland_au\\trees\\woods.wds",
+        "seasonPrefix": "au"
+      },
+      "winter": {
+        "hmap": "graphics\\LANDSCAPE_Rheinland_w\\height.hini",
+        "textures": "graphics\\LANDSCAPE_Rheinland_w\\textures.tini",
+        "forests": "graphics\\LANDSCAPE_Rheinland_w\\trees\\woods.wds",
+        "seasonPrefix": "wi"
+      }
+    },
+    "axisDepthSignZ": 1,
+    "towns": [
+      {
+        "name": "Antwerp",
+        "x": 225000,
+        "z": 62000
+      },
+      {
+        "name": "Brussels",
+        "x": 180000,
+        "z": 70000
+      },
+      {
+        "name": "Li\u00e8ge",
+        "x": 132000,
+        "z": 130000
+      },
+      {
+        "name": "Maastricht",
+        "x": 158000,
+        "z": 138000
+      },
+      {
+        "name": "Aachen",
+        "x": 138000,
+        "z": 152000
+      },
+      {
+        "name": "Eindhoven",
+        "x": 208000,
+        "z": 130000
+      },
+      {
+        "name": "Nijmegen",
+        "x": 235000,
+        "z": 168000
+      },
+      {
+        "name": "Arnhem",
+        "x": 245000,
+        "z": 172000
+      },
+      {
+        "name": "Wesel",
+        "x": 215000,
+        "z": 200000
+      },
+      {
+        "name": "Duisburg",
+        "x": 185000,
+        "z": 202000
+      },
+      {
+        "name": "D\u00fcsseldorf",
+        "x": 168000,
+        "z": 198000
+      },
+      {
+        "name": "Cologne",
+        "x": 128000,
+        "z": 188000
+      },
+      {
+        "name": "Bonn",
+        "x": 108000,
+        "z": 192000
+      },
+      {
+        "name": "M\u00fcnster",
+        "x": 250000,
+        "z": 258000
+      },
+      {
+        "name": "Bastogne",
+        "x": 52000,
+        "z": 118000
+      },
+      {
+        "name": "St. Vith",
+        "x": 70000,
+        "z": 142000
+      },
+      {
+        "name": "Malmedy",
+        "x": 88000,
+        "z": 138000
+      },
+      {
+        "name": "Houffalize",
+        "x": 60000,
+        "z": 126000
+      }
+    ],
+    "note": "Approximate planning coordinates. x south\u2192north, z west\u2192east, meters \u2014 edit freely."
+  },
+  {
+    "id": "stalingrad",
+    "name": "Stalingrad, winter 1942\u201343",
+    "sizeX": 230400,
+    "sizeZ": 358400,
+    "guiMap": "stalingrad-1942",
+    "seasons": {
+      "autumn": {
+        "hmap": "graphics\\LANDSCAPE_Stalin_a\\height.hini",
+        "textures": "graphics\\LANDSCAPE_Stalin_a\\textures.tini",
+        "forests": "graphics\\LANDSCAPE_Stalin_a\\trees\\woods.wds",
+        "seasonPrefix": "au"
+      },
+      "winter": {
+        "hmap": "graphics\\LANDSCAPE_Stalin_w\\height.hini",
+        "textures": "graphics\\LANDSCAPE_Stalin_w\\textures.tini",
+        "forests": "graphics\\LANDSCAPE_Stalin_w\\trees\\woods.wds",
+        "seasonPrefix": "wi"
+      }
+    },
+    "axisDepthSignZ": -1,
+    "towns": [
+      {
+        "name": "Stalingrad",
+        "x": 116000,
+        "z": 253000
+      },
+      {
+        "name": "Kalach",
+        "x": 121000,
+        "z": 186000
+      },
+      {
+        "name": "Kotelnikovo",
+        "x": 38000,
+        "z": 174000
+      },
+      {
+        "name": "Surovikino",
+        "x": 106000,
+        "z": 143000
+      },
+      {
+        "name": "Serafimovich",
+        "x": 168000,
+        "z": 133000
+      },
+      {
+        "name": "Kletskaya",
+        "x": 165000,
+        "z": 172000
+      },
+      {
+        "name": "Morozovsk",
+        "x": 88000,
+        "z": 96000
+      },
+      {
+        "name": "Tatsinskaya",
+        "x": 74000,
+        "z": 60000
+      },
+      {
+        "name": "Leninsk",
+        "x": 113000,
+        "z": 292000
+      },
+      {
+        "name": "Akhtuba",
+        "x": 132000,
+        "z": 288000
+      },
+      {
+        "name": "Beketovka",
+        "x": 98000,
+        "z": 249000
+      },
+      {
+        "name": "Gumrak",
+        "x": 124000,
+        "z": 244000
+      }
+    ],
+    "note": "Coordinates are approximate, for planning only. Edit freely \u2014 x is south\u2192north, z is west\u2192east, meters."
+  }
+]

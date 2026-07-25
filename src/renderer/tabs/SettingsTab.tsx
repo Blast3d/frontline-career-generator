@@ -1,0 +1,134 @@
+import React, { useContext, useEffect, useMemo, useState } from "react";
+import { call, CampaignPrefs, DiagnosticsReport, pct } from "../api.js";
+import { ShellCtx } from "../App.js";
+import { Panel, ErrorBox } from "../ui.js";
+
+const KNOWN_PACKS = ["BOS", "BOM", "BOK", "BOBP", "BON", "COLLECTOR"];
+
+export function SettingsTab() {
+  const shell = useContext(ShellCtx);
+  const [owned, setOwned] = useState<string[]>(shell.state.config.ownedPacks);
+  const [prefs, setPrefs] = useState<CampaignPrefs | null>(shell.dash?.camp.prefs ?? null);
+  const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [personaName, setPersonaName] = useState("");
+  const [personaLabel, setPersonaLabel] = useState("");
+
+  useEffect(() => { setPrefs(shell.dash?.camp.prefs ?? null); }, [shell.dash]);
+
+  const saveOwned = async (next: string[]) => {
+    setOwned(next);
+    await call("app.setOwnedPacks", { packs: next });
+  };
+  const savePrefs = async () => {
+    if (!prefs) return;
+    setErr(null); setMsg(null);
+    try { await call("campaign.prefs", { prefs }); setMsg("Preferences saved — they apply from the next set of orders."); await shell.reload(); }
+    catch (e) { setErr((e as Error).message); }
+  };
+  const pickIl2 = async () => {
+    setErr(null);
+    try { const d = await call<DiagnosticsReport | null>("app.pickIl2Folder"); if (d) { setMsg(`IL-2 folder set: ${d.il2Root}`); await shell.reload(); } }
+    catch (e) { setErr((e as Error).message); }
+  };
+  const addPersona = async () => {
+    setErr(null);
+    try {
+      await call("campaign.addPersona", { userLabel: personaLabel || personaName, pilotName: personaName, squadronId: shell.dash?.draft?.squadronId ?? shell.dash?.boards[0]?.squadron.id });
+      setPersonaName(""); setPersonaLabel("");
+      setMsg("Persona added to the roster — assign them a seat on the Crew step.");
+      await shell.reload();
+    } catch (e) { setErr((e as Error).message); }
+  };
+
+  const s = (k: keyof CampaignPrefs) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    if (!prefs) return;
+    const t = e.target;
+    const v: unknown = t.type === "checkbox" ? (t as HTMLInputElement).checked : t.type === "range" || t.type === "number" ? Number(t.value) : t.value;
+    setPrefs({ ...prefs, [k]: v } as CampaignPrefs);
+  };
+
+  return (
+    <div>
+      <h2 className="screen">Settings</h2>
+      <ErrorBox msg={err} />
+      {msg && <div className="success">{msg}</div>}
+      <div className="cols c2">
+        <div>
+          <Panel title="IL-2 installation">
+            <div className="kv">
+              <span className="k">Folder</span><span className="mono small">{shell.state.config.il2Root ?? "not set"}</span>
+            </div>
+            <div className="btnrow" style={{ marginTop: 8 }}>
+              <button className="btn" onClick={pickIl2}>Change folder…</button>
+              <button className="btn" onClick={() => shell.go("diagnostics")}>Run diagnostics</button>
+            </div>
+          </Panel>
+          <Panel title="Content you own">
+            <p className="dim small">Missions only use aircraft and vehicles from packs you tick. BOS covers the sample Stalingrad data.</p>
+            {KNOWN_PACKS.map((p) => (
+              <label key={p} className="checkline">
+                <input type="checkbox" checked={owned.includes(p)}
+                  onChange={(e) => saveOwned(e.target.checked ? [...owned, p] : owned.filter((x) => x !== p))} /> {p}
+              </label>
+            ))}
+          </Panel>
+          <Panel title="Dataset packs">
+            <p className="dim small">
+              Everything historical — squadrons, aircraft, front lines, weather, aces, mission types — lives in editable
+              JSON. Export the active pack, edit it, and import it back as a new pack.
+            </p>
+            <div className="btnrow">
+              <button className="btn" onClick={async () => { const p = await call<string | null>("app.exportDataset"); if (p) setMsg(`Dataset copied to ${p}`); }}>Export editable copy…</button>
+              <button className="btn" onClick={async () => {
+                try { const id = await call<string | null>("app.importDataset"); if (id) { await call("app.loadPack", { id }); setMsg(`Pack "${id}" imported and activated (new campaigns will use it).`); await shell.reload(); } }
+                catch (e) { setErr((e as Error).message); }
+              }}>Import pack…</button>
+            </div>
+            <div className="dim small" style={{ marginTop: 6 }}>Active pack: <b>{shell.state.activePack}</b></div>
+          </Panel>
+        </div>
+        <div>
+          {prefs && (
+            <Panel title="Campaign preferences">
+              <label className="f"><span>Mission length</span>
+                <select value={prefs.lengthPreset} onChange={s("lengthPreset")}>
+                  <option value="short">Short — targets close to the field</option>
+                  <option value="medium">Medium</option>
+                  <option value="realistic">Realistic — full-range taskings</option>
+                </select>
+              </label>
+              <label className="f"><span>Enemy air activity — {pct(prefs.enemyDensity)}</span>
+                <input type="range" min={0} max={1} step={0.05} value={prefs.enemyDensity} onChange={s("enemyDensity")} />
+              </label>
+              <label className="f"><span>Flak density — {pct(prefs.aaaDensity)}</span>
+                <input type="range" min={0} max={1} step={0.05} value={prefs.aaaDensity} onChange={s("aaaDensity")} />
+              </label>
+              <label className="f"><span>Enemy pilot quality — {pct(prefs.enemySkill)}</span>
+                <input type="range" min={0} max={1} step={0.05} value={prefs.enemySkill} onChange={s("enemySkill")} />
+              </label>
+              <div className="cols c2">
+                <label className="f"><span>Days per turn</span>
+                  <input type="number" min={1} max={7} value={prefs.daysPerTurn} onChange={s("daysPerTurn")} />
+                </label>
+                <div>
+                  <label className="checkline"><input type="checkbox" checked={prefs.airStart} onChange={s("airStart")} /> Air start</label>
+                  <label className="checkline"><input type="checkbox" checked={prefs.autoResave} onChange={s("autoResave")} /> Run resaver on export</label>
+                </div>
+              </div>
+              <button className="btn primary" onClick={savePrefs}>Save preferences</button>
+            </Panel>
+          )}
+          {shell.dash?.camp.mode !== "single" && (
+            <Panel title="Coop personas">
+              <p className="dim small">Each friend gets a named pilot in your squadron; seat them on the Crew step, send them the coop package, then merge everyone's logs in the debrief.</p>
+              <label className="f"><span>Player label</span><input type="text" value={personaLabel} onChange={(e) => setPersonaLabel(e.target.value)} placeholder="e.g. Alex" /></label>
+              <label className="f"><span>Pilot name</span><input type="text" value={personaName} onChange={(e) => setPersonaName(e.target.value)} placeholder="e.g. A. Morozov" /></label>
+              <button className="btn" onClick={addPersona} disabled={!personaName.trim()}>Add persona</button>
+            </Panel>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,492 @@
+[
+  {
+    "id": "us_366fg",
+    "code": "366th FG",
+    "name": "366th Fighter Group",
+    "service": "usaaf",
+    "side": "allied",
+    "role": "fighter",
+    "mapId": "rheinland",
+    "basing": [
+      {
+        "from": "1944-12-15",
+        "airfieldId": "af_y29_asch"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1944-12-15",
+        "typeId": "p47d28"
+      }
+    ],
+    "establishment": 14,
+    "quality": 0.62,
+    "callsigns": [],
+    "note": "Ninth Air Force Thunderbolts at Asch \u2014 in the thick of it on New Year's morning."
+  },
+  {
+    "id": "us_352fg",
+    "code": "352nd FG",
+    "name": "352nd Fighter Group (det.)",
+    "service": "usaaf",
+    "side": "allied",
+    "role": "fighter",
+    "mapId": "rheinland",
+    "basing": [
+      {
+        "from": "1944-12-15",
+        "airfieldId": "af_y29_asch"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1944-12-15",
+        "typeId": "p51d15"
+      }
+    ],
+    "establishment": 12,
+    "quality": 0.72,
+    "callsigns": [],
+    "note": "Eighth Air Force Mustangs forward-deployed to Y-29 for the Ardennes emergency."
+  },
+  {
+    "id": "us_354fg",
+    "code": "354th FG",
+    "name": "354th Fighter Group \"Pioneer Mustangs\"",
+    "service": "usaaf",
+    "side": "allied",
+    "role": "fighter",
+    "mapId": "rheinland",
+    "basing": [
+      {
+        "from": "1944-12-15",
+        "airfieldId": "af_a84_chievres"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1944-12-15",
+        "typeId": "p51b5"
+      },
+      {
+        "from": "1945-02-01",
+        "typeId": "p51d15"
+      }
+    ],
+    "establishment": 14,
+    "quality": 0.66,
+    "callsigns": [],
+    "note": "The group that took the Merlin Mustang to war. (Historically on Thunderbolts Nov '44\u2013Feb '45; kept on Mustangs here so both P-51 versions are flyable from day one \u2014 edit freely.)"
+  },
+  {
+    "id": "us_404fg",
+    "code": "404th FG",
+    "name": "404th Fighter Group",
+    "service": "usaaf",
+    "side": "allied",
+    "role": "attack",
+    "mapId": "rheinland",
+    "basing": [
+      {
+        "from": "1944-12-15",
+        "airfieldId": "af_a92_st_trond"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1944-12-15",
+        "typeId": "p47d28"
+      }
+    ],
+    "establishment": 14,
+    "quality": 0.6,
+    "callsigns": [],
+    "note": "Fighter-bombers working the Bulge road net out of Sint-Truiden."
+  },
+  {
+    "id": "us_370fg",
+    "code": "370th FG",
+    "name": "370th Fighter Group",
+    "service": "usaaf",
+    "side": "allied",
+    "role": "attack",
+    "mapId": "rheinland",
+    "basing": [
+      {
+        "from": "1944-12-15",
+        "airfieldId": "af_a78_florennes"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1944-12-15",
+        "typeId": "p38j25"
+      }
+    ],
+    "establishment": 12,
+    "quality": 0.58,
+    "callsigns": [],
+    "note": "Lightnings flying dive-bombing and armed recce from Florennes."
+  },
+  {
+    "id": "us_36fg",
+    "code": "36th FG",
+    "name": "36th Fighter Group",
+    "service": "usaaf",
+    "side": "allied",
+    "role": "fighter",
+    "mapId": "rheinland",
+    "basing": [
+      {
+        "from": "1944-12-15",
+        "airfieldId": "af_a89_le_culot"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1944-12-15",
+        "typeId": "p47d28"
+      }
+    ],
+    "establishment": 14,
+    "quality": 0.58,
+    "callsigns": []
+  },
+  {
+    "id": "lw_jg26_i",
+    "code": "I./JG 26",
+    "name": "I. Gruppe, Jagdgeschwader 26 \"Schlageter\"",
+    "service": "luftwaffe",
+    "side": "axis",
+    "role": "fighter",
+    "mapId": "rheinland",
+    "basing": [
+      {
+        "from": "1944-12-15",
+        "airfieldId": "af_rheine"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1944-12-15",
+        "typeId": "fw190d9"
+      }
+    ],
+    "establishment": 12,
+    "quality": 0.6,
+    "callsigns": []
+  },
+  {
+    "id": "lw_jg27_ii",
+    "code": "II./JG 27",
+    "name": "II. Gruppe, Jagdgeschwader 27",
+    "service": "luftwaffe",
+    "side": "axis",
+    "role": "fighter",
+    "mapId": "rheinland",
+    "basing": [
+      {
+        "from": "1944-12-15",
+        "airfieldId": "af_hopsten"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1944-12-15",
+        "typeId": "bf109g14"
+      }
+    ],
+    "establishment": 12,
+    "quality": 0.5,
+    "callsigns": []
+  },
+  {
+    "id": "lw_jg54_iii",
+    "code": "III./JG 54",
+    "name": "III. Gruppe, Jagdgeschwader 54",
+    "service": "luftwaffe",
+    "side": "axis",
+    "role": "fighter",
+    "mapId": "rheinland",
+    "basing": [
+      {
+        "from": "1944-12-15",
+        "airfieldId": "af_handorf"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1944-12-15",
+        "typeId": "fw190d9"
+      }
+    ],
+    "establishment": 12,
+    "quality": 0.58,
+    "callsigns": []
+  },
+  {
+    "id": "lw_jg53_iv",
+    "code": "IV./JG 53",
+    "name": "IV. Gruppe, Jagdgeschwader 53 \"Pik As\"",
+    "service": "luftwaffe",
+    "side": "axis",
+    "role": "fighter",
+    "mapId": "rheinland",
+    "basing": [
+      {
+        "from": "1944-12-15",
+        "airfieldId": "af_bonn_hangelar"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1944-12-15",
+        "typeId": "bf109k4"
+      }
+    ],
+    "establishment": 12,
+    "quality": 0.48,
+    "callsigns": []
+  },
+  {
+    "id": "lw_sg4_ii",
+    "code": "II./SG 4",
+    "name": "II. Gruppe, Schlachtgeschwader 4",
+    "service": "luftwaffe",
+    "side": "axis",
+    "role": "attack",
+    "mapId": "rheinland",
+    "basing": [
+      {
+        "from": "1944-12-15",
+        "airfieldId": "af_koeln_wahn"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1944-12-15",
+        "typeId": "fw190a8"
+      }
+    ],
+    "establishment": 10,
+    "quality": 0.45,
+    "callsigns": []
+  },
+  {
+    "id": "vvs_237iap",
+    "code": "237 IAP",
+    "name": "237th Fighter Aviation Regiment",
+    "service": "vvs",
+    "side": "allied",
+    "role": "fighter",
+    "mapId": "stalingrad",
+    "basing": [
+      {
+        "from": "1942-11-01",
+        "airfieldId": "af_verkhnyaya_akhtuba"
+      },
+      {
+        "from": "1942-12-20",
+        "airfieldId": "af_pichuga"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1942-11-01",
+        "typeId": "lagg3s29"
+      },
+      {
+        "from": "1943-01-05",
+        "typeId": "la5s8"
+      }
+    ],
+    "establishment": 12,
+    "quality": 0.45,
+    "callsigns": [
+      "Sokol",
+      "Bereza"
+    ]
+  },
+  {
+    "id": "vvs_512iap",
+    "code": "512 IAP",
+    "name": "512th Fighter Aviation Regiment",
+    "service": "vvs",
+    "side": "allied",
+    "role": "fighter",
+    "mapId": "stalingrad",
+    "basing": [
+      {
+        "from": "1942-11-01",
+        "airfieldId": "af_srednyaya_akhtuba"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1942-11-01",
+        "typeId": "yak1s69"
+      }
+    ],
+    "establishment": 12,
+    "quality": 0.55,
+    "callsigns": [
+      "Orel"
+    ]
+  },
+  {
+    "id": "vvs_688shap",
+    "code": "688 ShAP",
+    "name": "688th Ground Attack Aviation Regiment",
+    "service": "vvs",
+    "side": "allied",
+    "role": "attack",
+    "mapId": "stalingrad",
+    "basing": [
+      {
+        "from": "1942-11-01",
+        "airfieldId": "af_leninsk"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1942-11-01",
+        "typeId": "il2m42"
+      }
+    ],
+    "establishment": 12,
+    "quality": 0.5,
+    "callsigns": [
+      "Grach"
+    ]
+  },
+  {
+    "id": "vvs_150bap",
+    "code": "150 BAP",
+    "name": "150th Bomber Aviation Regiment",
+    "service": "vvs",
+    "side": "allied",
+    "role": "level_bomber",
+    "mapId": "stalingrad",
+    "basing": [
+      {
+        "from": "1942-11-01",
+        "airfieldId": "af_kachalinskaya"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1942-11-01",
+        "typeId": "pe2s87"
+      }
+    ],
+    "establishment": 10,
+    "quality": 0.5,
+    "callsigns": [
+      "Groza"
+    ]
+  },
+  {
+    "id": "lw_jg3_ii",
+    "code": "II./JG 3",
+    "name": "II. Gruppe, Jagdgeschwader 3 \"Udet\"",
+    "service": "luftwaffe",
+    "side": "axis",
+    "role": "fighter",
+    "mapId": "stalingrad",
+    "basing": [
+      {
+        "from": "1942-11-01",
+        "airfieldId": "af_pitomnik"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1942-11-01",
+        "typeId": "bf109g2"
+      }
+    ],
+    "establishment": 12,
+    "quality": 0.7,
+    "callsigns": []
+  },
+  {
+    "id": "lw_jg52_i",
+    "code": "I./JG 52",
+    "name": "I. Gruppe, Jagdgeschwader 52",
+    "service": "luftwaffe",
+    "side": "axis",
+    "role": "fighter",
+    "mapId": "stalingrad",
+    "basing": [
+      {
+        "from": "1942-11-01",
+        "airfieldId": "af_oblivskaya"
+      },
+      {
+        "from": "1942-12-28",
+        "airfieldId": "af_tatsinskaya"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1942-11-01",
+        "typeId": "bf109f4"
+      }
+    ],
+    "establishment": 12,
+    "quality": 0.72,
+    "callsigns": []
+  },
+  {
+    "id": "lw_stg2_i",
+    "code": "I./St.G 2",
+    "name": "I. Gruppe, Sturzkampfgeschwader 2 \"Immelmann\"",
+    "service": "luftwaffe",
+    "side": "axis",
+    "role": "dive_bomber",
+    "mapId": "stalingrad",
+    "basing": [
+      {
+        "from": "1942-11-01",
+        "airfieldId": "af_karpovka"
+      },
+      {
+        "from": "1942-11-25",
+        "airfieldId": "af_morozovsk"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1942-11-01",
+        "typeId": "ju87d3"
+      }
+    ],
+    "establishment": 10,
+    "quality": 0.65,
+    "callsigns": []
+  },
+  {
+    "id": "lw_kg76_iii",
+    "code": "III./KG 76",
+    "name": "III. Gruppe, Kampfgeschwader 76",
+    "service": "luftwaffe",
+    "side": "axis",
+    "role": "level_bomber",
+    "mapId": "stalingrad",
+    "basing": [
+      {
+        "from": "1942-11-01",
+        "airfieldId": "af_morozovsk"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1942-11-01",
+        "typeId": "ju88a4"
+      }
+    ],
+    "establishment": 10,
+    "quality": 0.6,
+    "callsigns": []
+  }
+]

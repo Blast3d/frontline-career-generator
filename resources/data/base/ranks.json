@@ -1,0 +1,143 @@
+[
+  {
+    "service": "vvs",
+    "ranks": [
+      {
+        "id": "serzhant",
+        "name": "Serzhant",
+        "minVictories": 0,
+        "minSorties": 0
+      },
+      {
+        "id": "st_serzhant",
+        "name": "Starshiy Serzhant",
+        "minVictories": 0,
+        "minSorties": 10
+      },
+      {
+        "id": "ml_leytenant",
+        "name": "Mladshiy Leytenant",
+        "minVictories": 1,
+        "minSorties": 20
+      },
+      {
+        "id": "leytenant",
+        "name": "Leytenant",
+        "minVictories": 3,
+        "minSorties": 35
+      },
+      {
+        "id": "st_leytenant",
+        "name": "Starshiy Leytenant",
+        "minVictories": 6,
+        "minSorties": 55
+      },
+      {
+        "id": "kapitan",
+        "name": "Kapitan",
+        "minVictories": 10,
+        "minSorties": 80
+      },
+      {
+        "id": "mayor",
+        "name": "Mayor",
+        "minVictories": 15,
+        "minSorties": 120
+      }
+    ]
+  },
+  {
+    "service": "luftwaffe",
+    "ranks": [
+      {
+        "id": "unteroffizier",
+        "name": "Unteroffizier",
+        "minVictories": 0,
+        "minSorties": 0
+      },
+      {
+        "id": "feldwebel",
+        "name": "Feldwebel",
+        "minVictories": 0,
+        "minSorties": 12
+      },
+      {
+        "id": "oberfeldwebel",
+        "name": "Oberfeldwebel",
+        "minVictories": 3,
+        "minSorties": 25
+      },
+      {
+        "id": "leutnant",
+        "name": "Leutnant",
+        "minVictories": 6,
+        "minSorties": 40
+      },
+      {
+        "id": "oberleutnant",
+        "name": "Oberleutnant",
+        "minVictories": 12,
+        "minSorties": 70
+      },
+      {
+        "id": "hauptmann",
+        "name": "Hauptmann",
+        "minVictories": 20,
+        "minSorties": 110
+      },
+      {
+        "id": "major",
+        "name": "Major",
+        "minVictories": 30,
+        "minSorties": 160
+      }
+    ]
+  },
+  {
+    "service": "usaaf",
+    "ranks": [
+      {
+        "id": "flight_officer",
+        "name": "Flight Officer",
+        "minVictories": 0,
+        "minSorties": 0
+      },
+      {
+        "id": "second_lieutenant",
+        "name": "Second Lieutenant",
+        "minVictories": 0,
+        "minSorties": 5
+      },
+      {
+        "id": "first_lieutenant",
+        "name": "First Lieutenant",
+        "minVictories": 2,
+        "minSorties": 18
+      },
+      {
+        "id": "captain",
+        "name": "Captain",
+        "minVictories": 5,
+        "minSorties": 40
+      },
+      {
+        "id": "major",
+        "name": "Major",
+        "minVictories": 9,
+        "minSorties": 70
+      },
+      {
+        "id": "lieutenant_colonel",
+        "name": "Lieutenant Colonel",
+        "minVictories": 14,
+        "minSorties": 110
+      },
+      {
+        "id": "colonel",
+        "name": "Colonel",
+        "minVictories": 20,
+        "minSorties": 160
+      }
+    ]
+  }
+]
