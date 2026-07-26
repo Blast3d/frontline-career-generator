@@ -1,30 +1,5 @@
 [
   {
-    "id": "us_366fg",
-    "code": "366th FG",
-    "name": "366th Fighter Group",
-    "service": "usaaf",
-    "side": "allied",
-    "role": "fighter",
-    "mapId": "rheinland",
-    "basing": [
-      {
-        "from": "1944-12-15",
-        "airfieldId": "af_y29_asch"
-      }
-    ],
-    "aircraft": [
-      {
-        "from": "1944-12-15",
-        "typeId": "p47d28"
-      }
-    ],
-    "establishment": 14,
-    "quality": 0.62,
-    "callsigns": [],
-    "note": "Ninth Air Force Thunderbolts at Asch \u2014 in the thick of it on New Year's morning."
-  },
-  {
     "id": "us_352fg",
     "code": "352nd FG",
     "name": "352nd Fighter Group (det.)",
@@ -48,6 +23,31 @@
     "quality": 0.72,
     "callsigns": [],
     "note": "Eighth Air Force Mustangs forward-deployed to Y-29 for the Ardennes emergency."
+  },
+  {
+    "id": "us_366fg",
+    "code": "366th FG",
+    "name": "366th Fighter Group",
+    "service": "usaaf",
+    "side": "allied",
+    "role": "fighter",
+    "mapId": "rheinland",
+    "basing": [
+      {
+        "from": "1944-12-15",
+        "airfieldId": "af_y29_asch"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1944-12-15",
+        "typeId": "p47d28"
+      }
+    ],
+    "establishment": 14,
+    "quality": 0.62,
+    "callsigns": [],
+    "note": "Ninth Air Force Thunderbolts at Asch \u2014 in the thick of it on New Year's morning."
   },
   {
     "id": "us_354fg",

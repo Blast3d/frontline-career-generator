@@ -88,8 +88,8 @@
     "name": "Opel Blitz truck",
     "side": "axis",
     "kind": "truck",
-    "script": "LuaScripts\\WorldObjects\\vehicles\\opel-blitz.txt",
-    "model": "graphics\\artillery\\opel-blitz\\opel-blitz.mgm",
+    "script": "LuaScripts\\WorldObjects\\Vehicles\\Opel-Blitz.txt",
+    "model": "graphics\\vehicles\\Opel\\Opel-Blitz.mgm",
     "contentPack": "BOS",
     "mapIds": [
       "stalingrad",
@@ -114,8 +114,8 @@
     "name": "Flak 37 88mm AA gun",
     "side": "axis",
     "kind": "aaa",
-    "script": "LuaScripts\\WorldObjects\\vehicles\\flak37.txt",
-    "model": "graphics\\artillery\\flak37\\flak37.mgm",
+    "script": "LuaScripts\\WorldObjects\\Vehicles\\Flak37.txt",
+    "model": "graphics\\Artillery\\Flak37\\Flak37.mgm",
     "contentPack": "BOS",
     "mapIds": [
       "stalingrad",
@@ -127,8 +127,8 @@
     "name": "Flak 38 20mm AA gun",
     "side": "axis",
     "kind": "aaa",
-    "script": "LuaScripts\\WorldObjects\\vehicles\\flak38.txt",
-    "model": "graphics\\artillery\\flak38\\flak38.mgm",
+    "script": "LuaScripts\\WorldObjects\\Vehicles\\flak38-39.txt",
+    "model": "graphics\\Artillery\\flak38-39\\flak38-39.mgm",
     "contentPack": "BOS",
     "mapIds": [
       "stalingrad",
@@ -179,8 +179,8 @@
     "name": "GMC CCKW truck",
     "side": "allied",
     "kind": "truck",
-    "script": "LuaScripts\\WorldObjects\\vehicles\\gmc-cckw.txt",
-    "model": "graphics\\vehicles\\gmc-cckw\\gmc-cckw.mgm",
+    "script": "LuaScripts\\WorldObjects\\Vehicles\\GMC-CCKW.txt",
+    "model": "graphics\\vehicles\\GMC-CCKW\\GMC-CCKW.mgm",
     "contentPack": "BOBP",
     "mapIds": [
       "rheinland"
@@ -191,8 +191,8 @@
     "name": "M4A2 Sherman",
     "side": "allied",
     "kind": "armor",
-    "script": "LuaScripts\\WorldObjects\\vehicles\\sherman-m4a2.txt",
-    "model": "graphics\\vehicles\\sherman-m4a2\\sherman-m4a2.mgm",
+    "script": "LuaScripts\\WorldObjects\\Vehicles\\_m4a2.txt",
+    "model": "graphics\\vehicles\\_m4a2\\_m4a2.mgm",
     "contentPack": "BOBP",
     "mapIds": [
       "rheinland"
@@ -203,8 +203,8 @@
     "name": "M16 AA half-track",
     "side": "allied",
     "kind": "aaa",
-    "script": "LuaScripts\\WorldObjects\\vehicles\\m16.txt",
-    "model": "graphics\\vehicles\\m16\\m16.mgm",
+    "script": "LuaScripts\\WorldObjects\\Vehicles\\M16.txt",
+    "model": "graphics\\vehicles\\M16\\M16.mgm",
     "contentPack": "BOBP",
     "mapIds": [
       "rheinland"
@@ -215,8 +215,8 @@
     "name": "Bofors 40mm AA gun",
     "side": "allied",
     "kind": "aaa",
-    "script": "LuaScripts\\WorldObjects\\vehicles\\bofors.txt",
-    "model": "graphics\\artillery\\bofors\\bofors.mgm",
+    "script": "LuaScripts\\WorldObjects\\Vehicles\\BoforsL60.txt",
+    "model": "graphics\\Artillery\\BoforsL60\\BoforsL60.mgm",
     "contentPack": "BOBP",
     "mapIds": [
       "rheinland"

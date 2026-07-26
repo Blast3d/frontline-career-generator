@@ -3,12 +3,14 @@ import path from "node:path";
 import { cmpIso } from "../util/dates.js";
 import {
   Dataset, DatasetSchema, MapDef, Airfield, AircraftType, SquadronDef,
-  WeatherTable, MissionTemplate, VehicleType, NamePool, RankTable
+  WeatherTable, MissionTemplate, VehicleType, NamePool, RankTable, StrategicLocation,
+  StrategicLocationKind
 } from "./types.js";
 import type { Pt } from "../util/geo.js";
 
 /** Each dataset pack is a folder of JSON files, one per collection:
- *  pack.json, maps.json, airfields.json, aircraft.json, vehicles.json, squadrons.json,
+ *  pack.json, maps.json, airfields.json, strategic_locations.json, aircraft.json,
+ *  vehicles.json, squadrons.json,
  *  frontlines.json, weather.json, events.json, ranks.json, awards.json, aces.json,
  *  mission_templates.json, names.json
  *  Missing files default to empty arrays so partial community packs still load. */
@@ -16,6 +18,7 @@ const FILES: Array<[keyof Dataset, string]> = [
   ["pack", "pack.json"],
   ["maps", "maps.json"],
   ["airfields", "airfields.json"],
+  ["strategicLocations", "strategic_locations.json"],
   ["aircraft", "aircraft.json"],
   ["vehicles", "vehicles.json"],
   ["squadrons", "squadrons.json"],
@@ -69,6 +72,9 @@ export class World {
     const a = this.ds.airfields.find((a) => a.id === id);
     if (!a) throw new Error(`Unknown airfield "${id}"`);
     return a;
+  }
+  strategicLocations(mapId: string, kind: StrategicLocationKind): StrategicLocation[] {
+    return this.ds.strategicLocations.filter((site) => site.mapId === mapId && site.kinds.includes(kind));
   }
   aircraftType(id: string): AircraftType {
     const t = this.ds.aircraft.find((a) => a.id === id);

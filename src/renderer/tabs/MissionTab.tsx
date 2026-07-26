@@ -4,6 +4,15 @@ import { ShellCtx } from "../App.js";
 import { Panel, Chip, Bar, ErrorBox } from "../ui.js";
 import type { ValidationIssue } from "../../core/mission/export/validate.js";
 import type { ExportResult } from "../../core/mission/export/exporter.js";
+import {
+  altitudeFromDisplay,
+  altitudeToDisplay,
+  formatAltitude,
+  formatDistance,
+  formatTemperature,
+  speedFromDisplay,
+  speedToDisplay
+} from "../../core/util/units.js";
 
 interface CrewOpts {
   pilots: Array<{ id: string; name: string; skill: number; fatigue: number; isPlayerPersona: boolean }>;
@@ -75,7 +84,12 @@ export function MissionTab() {
 
   const dash = shell.dash;
   if (!dash) return null;
+  const units = dash.camp.prefs.unitSystem;
+  const imperial = units === "imperial";
   const board = dash.boards.find((b) => b.squadron.id === (draft?.squadronId ?? dash.boards[0]?.squadron.id));
+  const homePopulation = draft?.plan.airfieldPopulations?.find(
+    (field) => field.airfieldId === draft.plan.homeField.id
+  );
 
   return (
     <div>
@@ -129,8 +143,18 @@ export function MissionTab() {
                 <span className="k">Mission</span><span>{draft.templateName}</span>
                 <span className="k">Target</span><span>{draft.plan.target.description}</span>
                 <span className="k">Take-off</span><span>{draft.plan.timeHHMM}</span>
-                <span className="k">Weather</span><span>{draft.plan.weather.entry.name}, base {draft.plan.weather.ceilingM} m, vis {Math.round(draft.plan.weather.visibilityM / 1000)} km, {draft.plan.weather.temperature}°C</span>
+                <span className="k">Weather</span><span>{draft.plan.weather.entry.name}, base {formatAltitude(draft.plan.weather.ceilingM, units)}, vis {formatDistance(draft.plan.weather.visibilityM, units)}, {formatTemperature(draft.plan.weather.temperature, units)}</span>
                 <span className="k">Est. duration</span><span>{draft.plan.estFlightMin} min</span>
+                {homePopulation && (
+                  <>
+                    <span className="k">Home field state</span>
+                    <span>{homePopulation.state.replaceAll("_", " ")}</span>
+                    <span className="k">Airfield activity</span>
+                    <span>
+                      {homePopulation.staticAircraft.length} parked aircraft · {homePopulation.support.length} support objects · {homePopulation.approachAaaPairs * 2} approach guns
+                    </span>
+                  </>
+                )}
               </div>
             )}
             <div className="btnrow" style={{ marginTop: 12 }}>
@@ -163,19 +187,21 @@ export function MissionTab() {
         <div>
           <Panel title="Route" right={<button className="btn sm" onClick={() => shell.go("map")}>Open tactical map to drag waypoints</button>}>
             <table className="grid">
-              <thead><tr><th>#</th><th>Leg</th><th>Alt (m)</th><th>Speed (km/h)</th><th></th></tr></thead>
+              <thead><tr><th>#</th><th>Leg</th><th>Alt ({imperial ? "ft" : "m"})</th><th>Speed ({imperial ? "mph" : "km/h"})</th><th></th></tr></thead>
               <tbody>
                 {draft.plan.waypoints.map((w, i) => (
                   <tr key={i}>
                     <td className="mono">{i + 1}</td>
                     <td>{w.label} <span className="dim small">({w.action})</span></td>
                     <td style={{ width: 110 }}>
-                      <input type="number" value={Math.round(w.altM)} min={100} max={9000} step={50}
-                        onChange={(e) => setPlan((p) => { p.waypoints[i].altM = Number(e.target.value); })} />
+                      <input type="number" value={Math.round(altitudeToDisplay(w.altM, units))}
+                        min={imperial ? 300 : 100} max={imperial ? 30000 : 9000} step={imperial ? 100 : 50}
+                        onChange={(e) => setPlan((p) => { p.waypoints[i].altM = Math.round(altitudeFromDisplay(Number(e.target.value), units)); })} />
                     </td>
                     <td style={{ width: 110 }}>
-                      <input type="number" value={Math.round(w.speedKph)} min={150} max={650} step={10}
-                        onChange={(e) => setPlan((p) => { p.waypoints[i].speedKph = Number(e.target.value); })} />
+                      <input type="number" value={Math.round(speedToDisplay(w.speedKph, units))}
+                        min={imperial ? 90 : 150} max={imperial ? 400 : 650} step={imperial ? 5 : 10}
+                        onChange={(e) => setPlan((p) => { p.waypoints[i].speedKph = Math.round(speedFromDisplay(Number(e.target.value), units)); })} />
                     </td>
                     <td>
                       {w.action !== "start" && w.action !== "land" && draft.plan.waypoints.length > 3 && (

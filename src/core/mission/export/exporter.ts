@@ -12,6 +12,7 @@ export interface ExportResult {
   missionPath: string;
   files: string[];
   resaver: { attempted: boolean; ok: boolean; output: string };
+  missionCache: { invalidated: boolean; warning: string };
 }
 
 export function missionFileBase(campaignName: string, turn: number): string {
@@ -19,9 +20,24 @@ export function missionFileBase(campaignName: string, turn: number): string {
   return `FCG_${safe}_T${String(turn).padStart(3, "0")}`;
 }
 
-/** Writes the flyable mission into the user's IL-2 install. The game loads source
- *  .Mission text directly; the optional resaver step compiles .msnbin for faster
- *  loading (bin\resaver\MissionResaver.exe from the user's own install). */
+function invalidateMissionTreeCache(il2Root: string): ExportResult["missionCache"] {
+  const cachePath = path.join(il2Root, "data", "mtreecache.eng");
+  if (!fs.existsSync(cachePath)) return { invalidated: false, warning: "" };
+
+  try {
+    fs.unlinkSync(cachePath);
+    return { invalidated: true, warning: "" };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      invalidated: false,
+      warning: `IL-2 mission cache could not be refreshed. Close IL-2, remove ${cachePath}, and relaunch the game. ${message}`
+    };
+  }
+}
+
+/** Writes the flyable mission into the user's IL-2 install. Resaver compiles the
+ *  .msnbin/.list files IL-2 uses to list and load the mission reliably. */
 export function exportMission(
   world: World,
   plan: MissionPlan,
@@ -43,7 +59,8 @@ export function exportMission(
   const result: ExportResult = {
     missionPath,
     files: [missionPath, ...langFiles],
-    resaver: { attempted: false, ok: true, output: "" }
+    resaver: { attempted: false, ok: true, output: "" },
+    missionCache: invalidateMissionTreeCache(il2Root)
   };
 
   if (options.runResaver) {
@@ -53,14 +70,17 @@ export function exportMission(
       result.resaver.ok = false;
       result.resaver.output = `MissionResaver.exe not found at ${resaver}. The .Mission file still works — the game compiles it on load.`;
     } else {
-      const proc = spawnSync(resaver, ["-t", "-d", path.join(il2Root, "data"), "-f", missionPath], {
+      const proc = spawnSync(resaver, ["-d", path.join(il2Root, "data"), "-f", missionPath], {
         encoding: "utf8",
+        cwd: path.dirname(resaver),
         timeout: 180000
       });
       result.resaver.ok = proc.status === 0;
       result.resaver.output = [proc.stdout, proc.stderr].filter(Boolean).join("\n").slice(-4000);
       const msnbin = path.join(outDir, `${fileBase}.msnbin`);
+      const list = path.join(outDir, `${fileBase}.list`);
       if (fs.existsSync(msnbin)) result.files.push(msnbin);
+      if (fs.existsSync(list)) result.files.push(list);
     }
   }
   return result;

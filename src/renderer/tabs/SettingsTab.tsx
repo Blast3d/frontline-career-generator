@@ -2,6 +2,7 @@ import React, { useContext, useEffect, useMemo, useState } from "react";
 import { call, CampaignPrefs, DiagnosticsReport, pct } from "../api.js";
 import { ShellCtx } from "../App.js";
 import { Panel, ErrorBox } from "../ui.js";
+import { missionPreferencePreview } from "../../core/mission/preferenceEffects.js";
 
 const KNOWN_PACKS = ["BOS", "BOM", "BOK", "BOBP", "BON", "COLLECTOR"];
 
@@ -13,6 +14,7 @@ export function SettingsTab() {
   const [msg, setMsg] = useState<string | null>(null);
   const [personaName, setPersonaName] = useState("");
   const [personaLabel, setPersonaLabel] = useState("");
+  const preview = useMemo(() => prefs ? missionPreferencePreview(prefs) : null, [prefs]);
 
   useEffect(() => { setPrefs(shell.dash?.camp.prefs ?? null); }, [shell.dash]);
 
@@ -23,7 +25,11 @@ export function SettingsTab() {
   const savePrefs = async () => {
     if (!prefs) return;
     setErr(null); setMsg(null);
-    try { await call("campaign.prefs", { prefs }); setMsg("Preferences saved — they apply from the next set of orders."); await shell.reload(); }
+    try {
+      await call("campaign.prefs", { prefs });
+      setMsg("Preferences saved. Display units refresh now; generation density changes apply to the next orders.");
+      await shell.reload();
+    }
     catch (e) { setErr((e as Error).message); }
   };
   const pickIl2 = async () => {
@@ -91,6 +97,16 @@ export function SettingsTab() {
         <div>
           {prefs && (
             <Panel title="Campaign preferences">
+              <label className="f"><span>Display units</span>
+                <div className="segmented" role="group" aria-label="Display units">
+                  <button type="button" className={prefs.unitSystem === "metric" ? "active" : ""}
+                    aria-pressed={prefs.unitSystem === "metric"}
+                    onClick={() => setPrefs({ ...prefs, unitSystem: "metric" })}>Metric</button>
+                  <button type="button" className={prefs.unitSystem === "imperial" ? "active" : ""}
+                    aria-pressed={prefs.unitSystem === "imperial"}
+                    onClick={() => setPrefs({ ...prefs, unitSystem: "imperial" })}>Imperial</button>
+                </div>
+              </label>
               <label className="f"><span>Mission length</span>
                 <select value={prefs.lengthPreset} onChange={s("lengthPreset")}>
                   <option value="short">Short — targets close to the field</option>
@@ -104,9 +120,40 @@ export function SettingsTab() {
               <label className="f"><span>Flak density — {pct(prefs.aaaDensity)}</span>
                 <input type="range" min={0} max={1} step={0.05} value={prefs.aaaDensity} onChange={s("aaaDensity")} />
               </label>
+              <label className="f"><span>Airfield activity and detail — {pct(prefs.airfieldDensity)}</span>
+                <input type="range" min={0} max={1} step={0.05} value={prefs.airfieldDensity} onChange={s("airfieldDensity")} />
+              </label>
               <label className="f"><span>Enemy pilot quality — {pct(prefs.enemySkill)}</span>
                 <input type="range" min={0} max={1} step={0.05} value={prefs.enemySkill} onChange={s("enemySkill")} />
               </label>
+              {preview && (
+                <div className="preference-preview">
+                  <div className="kv compact">
+                    <span className="k">Task range</span>
+                    <span>{Math.round(preview.lengthFactor * 100)}% of historical template range</span>
+                    <span className="k">Objective air response</span>
+                    <span>{pct(preview.objectiveResponseMin)}-{pct(preview.objectiveResponseMax)}</span>
+                    <span className="k">Independent enemy patrol</span>
+                    <span>{pct(preview.ambientEnemyPatrolChance)}</span>
+                    <span className="k">Friendly AO patrols</span>
+                    <span>{preview.friendlyPatrolCount}</span>
+                    <span className="k">Moving road convoys</span>
+                    <span>{preview.convoyCount}</span>
+                    <span className="k">Front battle pockets</span>
+                    <span>{preview.frontBattleCount}</span>
+                    <span className="k">Front smoke columns</span>
+                    <span>{preview.frontSmokeColumnCount}</span>
+                    <span className="k">Objective flak</span>
+                    <span>up to {preview.objectiveAaaCount} guns</span>
+                    <span className="k">Home field aircraft</span>
+                    <span>about {preview.homeAirfieldStaticTarget}</span>
+                    <span className="k">Other active fields</span>
+                    <span>about {preview.operationalAirfieldStaticTarget} aircraft</span>
+                    <span className="k">Typical enemy skill</span>
+                    <span>{pct(preview.typicalEnemySkillMin)}-{pct(preview.typicalEnemySkillMax)}</span>
+                  </div>
+                </div>
+              )}
               <div className="cols c2">
                 <label className="f"><span>Days per turn</span>
                   <input type="number" min={1} max={7} value={prefs.daysPerTurn} onChange={s("daysPerTurn")} />

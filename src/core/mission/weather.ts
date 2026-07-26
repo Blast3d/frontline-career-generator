@@ -1,6 +1,7 @@
 import { World } from "../data/loader.js";
 import { Rng } from "../util/rng.js";
 import { seasonOf } from "../util/dates.js";
+import { formatAltitude, formatTemperature, formatWindSpeed, type UnitSystem } from "../util/units.js";
 import type { WeatherEntry } from "../data/types.js";
 
 export interface WeatherRoll {
@@ -29,7 +30,7 @@ export function rollWeather(world: World, mapId: string, date: string, rng: Rng)
   };
 }
 
-export function describeWeather(w: WeatherRoll): string {
+export function describeWeather(w: WeatherRoll, units: UnitSystem = "metric"): string {
   const vis = w.visibilityM >= 9000 ? "excellent visibility" : w.visibilityM >= 5000 ? "fair visibility" : "poor visibility";
-  return `${w.entry.name}, cloud base ${w.ceilingM} m, ${vis}, wind ${Math.round(w.windMs)} m/s from ${w.windDirDeg}°, ${w.temperature}°C`;
+  return `${w.entry.name}, cloud base ${formatAltitude(w.ceilingM, units)}, ${vis}, wind ${formatWindSpeed(w.windMs, units)} from ${w.windDirDeg}\u00b0, ${formatTemperature(w.temperature, units)}`;
 }

@@ -109,7 +109,7 @@
     "minCeilingM": 400, "minVisibilityM": 3000, "altitudeBandM": [800, 2000],
     "targetRangeKm": [30, 90], "flightSize": [1, 3],
     "payloadKind": "guns", "historicalWeight": 0.4,
-    "briefTemplate": "Quiet day's work: {squadron} ferry aircraft via {target} ({grid}). Weather and navigation are the enemy today — no heroics."
+    "briefTemplate": "{squadron} will ferry replacement aircraft from {field} to {target} ({grid}). Deliver every airframe serviceable; weather and navigation are the main hazards."
   },
   {
     "id": "t_night_harassment", "name": "Night harassment raid",

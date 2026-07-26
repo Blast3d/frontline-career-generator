@@ -3,234 +3,613 @@
     "id": "af_verkhnyaya_akhtuba",
     "name": "Verkhnyaya Akhtuba",
     "mapId": "stalingrad",
-    "x": 125000,
-    "z": 289000,
-    "heading": 270,
+    "x": 140298.864,
+    "y": 31.416,
+    "z": 275471.491,
+    "heading": 268.14,
     "side": "allied"
   },
   {
     "id": "af_srednyaya_akhtuba",
     "name": "Srednyaya Akhtuba",
     "mapId": "stalingrad",
-    "x": 117000,
-    "z": 296000,
-    "heading": 250,
+    "x": 133740.789,
+    "y": 25.626,
+    "z": 280204.734,
+    "heading": 297.97,
     "side": "allied"
   },
   {
     "id": "af_leninsk",
     "name": "Leninsk",
     "mapId": "stalingrad",
-    "x": 112000,
-    "z": 294000,
-    "heading": 90,
+    "x": 133902.84,
+    "y": 21.984,
+    "z": 307560.001,
+    "heading": 359.3,
     "side": "allied"
   },
   {
     "id": "af_beketovka",
     "name": "Beketovka strip",
     "mapId": "stalingrad",
-    "x": 96000,
-    "z": 251000,
-    "heading": 180,
+    "x": 114558.603,
+    "y": 127.903,
+    "z": 244221.429,
+    "heading": 227.01,
     "side": "allied"
   },
   {
     "id": "af_kachalinskaya",
     "name": "Kachalinskaya",
     "mapId": "stalingrad",
-    "x": 156000,
-    "z": 216000,
-    "heading": 120,
+    "x": 172144.543,
+    "y": 71.066,
+    "z": 218427.427,
+    "heading": 106.93,
     "side": "allied"
   },
   {
     "id": "af_pichuga",
     "name": "Pichuga",
     "mapId": "stalingrad",
-    "x": 146000,
-    "z": 254000,
-    "heading": 300,
+    "x": 161171.62,
+    "y": 91.268,
+    "z": 267520.876,
+    "heading": 289.69,
     "side": "allied"
   },
   {
     "id": "af_gumrak",
     "name": "Gumrak",
     "mapId": "stalingrad",
-    "x": 123500,
-    "z": 243000,
-    "heading": 100,
+    "x": 140447,
+    "y": 132.626,
+    "z": 241957,
+    "heading": 250,
     "side": "axis"
   },
   {
     "id": "af_pitomnik",
     "name": "Pitomnik",
     "mapId": "stalingrad",
-    "x": 119000,
-    "z": 228000,
-    "heading": 80,
+    "x": 136114.127,
+    "y": 141.903,
+    "z": 233234.658,
+    "heading": 85.86,
     "side": "axis"
   },
   {
     "id": "af_karpovka",
     "name": "Karpovka",
     "mapId": "stalingrad",
-    "x": 111000,
-    "z": 215000,
-    "heading": 270,
+    "x": 134494.981,
+    "y": 60.77,
+    "z": 214966.643,
+    "heading": 340.49,
     "side": "axis"
   },
   {
     "id": "af_oblivskaya",
     "name": "Oblivskaya",
     "mapId": "stalingrad",
-    "x": 101000,
-    "z": 121000,
-    "heading": 90,
+    "x": 116891.951,
+    "y": 81.268,
+    "z": 102732.405,
+    "heading": 125.92,
     "side": "axis"
   },
   {
     "id": "af_morozovsk",
     "name": "Morozovsk",
     "mapId": "stalingrad",
-    "x": 87000,
-    "z": 94000,
-    "heading": 60,
+    "x": 95902.534,
+    "y": 84.078,
+    "z": 50296.568,
+    "heading": 89.8,
     "side": "axis"
   },
   {
     "id": "af_tatsinskaya",
     "name": "Tatsinskaya",
     "mapId": "stalingrad",
-    "x": 73000,
-    "z": 58000,
-    "heading": 90,
+    "x": 79315.525,
+    "y": 92.895,
+    "z": 11627.284,
+    "heading": 75.12,
     "side": "axis"
   },
   {
     "id": "af_kotelnikovo",
     "name": "Kotelnikovo",
     "mapId": "stalingrad",
-    "x": 37000,
-    "z": 172000,
-    "heading": 120,
+    "x": 16546.943,
+    "y": 74.054,
+    "z": 155754.655,
+    "heading": 89.55,
     "side": "axis"
   },
   {
     "id": "af_y29_asch",
     "name": "Y-29 Asch",
     "mapId": "rheinland",
-    "x": 165000,
-    "z": 148000,
-    "heading": 240,
+    "x": 156335.916,
+    "y": 97.079,
+    "z": 171690.639,
+    "heading": 56.68,
+    "runwayEnd": {
+      "x": 157080.857,
+      "y": 97.079,
+      "z": 172823.755
+    },
+    "taxiPaths": [
+      [
+        {
+          "x": 156210.779,
+          "y": 97.079,
+          "z": 171952.933
+        },
+        {
+          "x": 156229.822,
+          "y": 97.079,
+          "z": 171938.394
+        },
+        {
+          "x": 156165.689,
+          "y": 97.079,
+          "z": 171841.505
+        },
+        {
+          "x": 156253.179,
+          "y": 97.079,
+          "z": 171665.016
+        },
+        {
+          "x": 156294.765,
+          "y": 97.079,
+          "z": 171626.619
+        }
+      ],
+      [
+        {
+          "x": 157123.159,
+          "y": 97.079,
+          "z": 172887.495
+        },
+        {
+          "x": 157077.438,
+          "y": 97.079,
+          "z": 172908.209
+        },
+        {
+          "x": 156877.467,
+          "y": 97.079,
+          "z": 172919.195
+        },
+        {
+          "x": 156230.107,
+          "y": 97.079,
+          "z": 171938.68
+        },
+        {
+          "x": 156209.955,
+          "y": 97.079,
+          "z": 171951.287
+        }
+      ]
+    ],
+    "parking": {
+      "x": 156203.099,
+      "y": 97.079,
+      "z": 171939.015,
+      "heading": 61.11
+    },
+    "populationAnchors": [
+      {
+        "base": "arf_caponiers_4_r_6",
+        "x": 156514.548,
+        "y": 97.079,
+        "z": 171407.029,
+        "heading": 135.29
+      },
+      {
+        "base": "arf_caponiers_4_r_6",
+        "x": 157389.393,
+        "y": 97.079,
+        "z": 172895.339,
+        "heading": 170.68
+      },
+      {
+        "base": "arf_caponiers_4_r_6",
+        "x": 156968.624,
+        "y": 97.079,
+        "z": 173068.48,
+        "heading": 281.7
+      }
+    ],
+    "sceneryAnchors": [
+      {
+        "name": "control tower",
+        "base": "arf_tower_2",
+        "x": 156850.409,
+        "y": 97.079,
+        "z": 172162.034,
+        "heading": 145.01,
+        "durability": 15000
+      },
+      {
+        "name": "maintenance hangar 1",
+        "base": "arf_hangars_3",
+        "x": 156742.175,
+        "y": 97.079,
+        "z": 171594.742,
+        "heading": 235.69,
+        "durability": 15000
+      }
+    ],
     "side": "allied"
   },
   {
     "id": "af_y32_ophoven",
     "name": "Y-32 Ophoven",
     "mapId": "rheinland",
-    "x": 172000,
-    "z": 146000,
-    "heading": 60,
+    "x": 164787.645,
+    "y": 81.341,
+    "z": 170527.783,
+    "heading": 299.87,
+    "parking": {
+      "x": 165379.342,
+      "y": 81.341,
+      "z": 169858.068,
+      "heading": 210.77
+    },
+    "populationAnchors": [
+      {
+        "base": "arf_caponiers_4_r_6",
+        "x": 164470.285,
+        "y": 81.341,
+        "z": 170504.272,
+        "heading": 13.88
+      }
+    ],
     "side": "allied"
   },
   {
     "id": "af_a92_st_trond",
     "name": "A-92 Sint-Truiden",
     "mapId": "rheinland",
-    "x": 158000,
-    "z": 122000,
-    "heading": 270,
+    "x": 137224.052,
+    "y": 67.594,
+    "z": 144333.85,
+    "heading": 58.79,
+    "parking": {
+      "x": 137081.608,
+      "y": 67.594,
+      "z": 144543.955,
+      "heading": 3.12
+    },
+    "populationAnchors": [
+      {
+        "base": "arf_hangararc",
+        "x": 137014.313,
+        "y": 67.594,
+        "z": 144424.651,
+        "heading": 134.44
+      },
+      {
+        "base": "arf_eu_lufthangar",
+        "x": 137440.712,
+        "y": 67.594,
+        "z": 144089.627,
+        "heading": 188.93
+      }
+    ],
     "side": "allied"
   },
   {
     "id": "af_a89_le_culot",
     "name": "A-89 Le Culot",
     "mapId": "rheinland",
-    "x": 150000,
-    "z": 96000,
-    "heading": 90,
+    "x": 134619.073,
+    "y": 102.857,
+    "z": 113637.34,
+    "heading": 41.31,
+    "parking": {
+      "x": 134375.449,
+      "y": 102.857,
+      "z": 114142.002,
+      "heading": 150.67
+    },
+    "populationAnchors": [
+      {
+        "base": "arf_hangarbox",
+        "x": 134273.24,
+        "y": 102.857,
+        "z": 114280.047,
+        "heading": 326.96
+      },
+      {
+        "base": "arf_hangarbox",
+        "x": 134118.557,
+        "y": 102.857,
+        "z": 114000.461,
+        "heading": 326.07
+      }
+    ],
     "side": "allied"
   },
   {
     "id": "af_a78_florennes",
     "name": "A-78 Florennes",
     "mapId": "rheinland",
-    "x": 110000,
-    "z": 78000,
-    "heading": 120,
+    "x": 78177.027,
+    "y": 273.391,
+    "z": 102366.15,
+    "heading": 81.76,
+    "parking": {
+      "x": 77647.195,
+      "y": 273.391,
+      "z": 103280.657,
+      "heading": 89.94
+    },
+    "populationAnchors": [
+      {
+        "base": "arf_eu_lufthangar",
+        "x": 77662.36,
+        "y": 273.391,
+        "z": 103194.096,
+        "heading": 307.99
+      },
+      {
+        "base": "arf_eu_lufthangar",
+        "x": 77578.444,
+        "y": 273.391,
+        "z": 103347.388,
+        "heading": 87.82
+      },
+      {
+        "base": "arf_hangarbox",
+        "x": 79048.278,
+        "y": 273.391,
+        "z": 102327.559,
+        "heading": 2.14
+      }
+    ],
     "side": "allied"
   },
   {
     "id": "af_a84_chievres",
     "name": "A-84 Chi\u00e8vres",
     "mapId": "rheinland",
-    "x": 150000,
-    "z": 52000,
-    "heading": 90,
+    "x": 119933.815,
+    "y": 56.637,
+    "z": 46877.444,
+    "heading": 194.28,
+    "parking": {
+      "x": 118365.186,
+      "y": 56.637,
+      "z": 46315.408,
+      "heading": 248.44
+    },
+    "populationAnchors": [
+      {
+        "base": "arf_caponiers_7_h_4",
+        "x": 118373.064,
+        "y": 56.637,
+        "z": 47844.015,
+        "heading": 190.52
+      }
+    ],
     "side": "allied"
   },
   {
     "id": "af_b78_eindhoven",
     "name": "B-78 Eindhoven",
     "mapId": "rheinland",
-    "x": 205000,
-    "z": 132000,
-    "heading": 40,
+    "x": 210598.582,
+    "y": 20.777,
+    "z": 160614.814,
+    "heading": 79.85,
+    "parking": {
+      "x": 209598.522,
+      "y": 20.777,
+      "z": 161282.524,
+      "heading": 223.68
+    },
+    "populationAnchors": [
+      {
+        "base": "arf_caponiers_3_v_5",
+        "x": 209599.759,
+        "y": 20.777,
+        "z": 160882.756,
+        "heading": 320.03
+      }
+    ],
     "side": "allied"
   },
   {
     "id": "af_rheine",
     "name": "Rheine",
     "mapId": "rheinland",
-    "x": 262000,
-    "z": 252000,
-    "heading": 70,
+    "x": 300397,
+    "y": 38.309,
+    "z": 299993,
+    "heading": 330.82,
+    "parking": {
+      "x": 301491.94,
+      "y": 38.309,
+      "z": 300022.475,
+      "heading": 324.71
+    },
+    "populationAnchors": [
+      {
+        "base": "arf_hangarbox",
+        "x": 301561.827,
+        "y": 38.309,
+        "z": 299995.869,
+        "heading": 322.7
+      },
+      {
+        "base": "arf_hangarbox",
+        "x": 301608.794,
+        "y": 38.309,
+        "z": 300056.755,
+        "heading": 322.7
+      },
+      {
+        "base": "arf_hangarbox",
+        "x": 301676.573,
+        "y": 38.309,
+        "z": 300145.028,
+        "heading": 322.7
+      }
+    ],
     "side": "axis"
   },
   {
     "id": "af_hopsten",
     "name": "Hopsten",
     "mapId": "rheinland",
-    "x": 268000,
-    "z": 246000,
-    "heading": 90,
+    "x": 307039.669,
+    "y": 37.711,
+    "z": 309931.832,
+    "heading": 85.25,
+    "parking": {
+      "x": 306889.498,
+      "y": 37.711,
+      "z": 310917.94,
+      "heading": 194.63
+    },
+    "populationAnchors": [
+      {
+        "base": "arf_caponiers_7_h_4",
+        "x": 306328.373,
+        "y": 37.711,
+        "z": 310873.546,
+        "heading": 248.02
+      }
+    ],
     "side": "axis"
   },
   {
     "id": "af_handorf",
     "name": "M\u00fcnster-Handorf",
     "mapId": "rheinland",
-    "x": 252000,
-    "z": 262000,
-    "heading": 110,
+    "x": 269717.035,
+    "y": 48.071,
+    "z": 324047.354,
+    "heading": 179.63,
+    "parking": {
+      "x": 268899.427,
+      "y": 48.071,
+      "z": 323288.922,
+      "heading": 125.22
+    },
+    "populationAnchors": [
+      {
+        "base": "arf_hangarbox",
+        "x": 269083.611,
+        "y": 48.071,
+        "z": 323540.427,
+        "heading": 308.19
+      },
+      {
+        "base": "arf_hangarbox",
+        "x": 269143.253,
+        "y": 48.071,
+        "z": 323586.221,
+        "heading": 308.19
+      }
+    ],
     "side": "axis"
   },
   {
     "id": "af_koeln_wahn",
     "name": "K\u00f6ln-Wahn",
     "mapId": "rheinland",
-    "x": 118000,
-    "z": 196000,
-    "heading": 80,
+    "x": 142635,
+    "y": 68.391,
+    "z": 281298,
+    "heading": 289.25,
+    "parking": {
+      "x": 142700.854,
+      "y": 68.391,
+      "z": 280119.876,
+      "heading": 62.35
+    },
+    "populationAnchors": [
+      {
+        "base": "arf_caponiers_9_h_3",
+        "x": 142439.682,
+        "y": 68.391,
+        "z": 280791.905,
+        "heading": 2.93
+      }
+    ],
     "side": "axis"
   },
   {
     "id": "af_bonn_hangelar",
     "name": "Bonn-Hangelar",
     "mapId": "rheinland",
-    "x": 106000,
-    "z": 198000,
-    "heading": 100,
+    "x": 132896.169,
+    "y": 56.637,
+    "z": 282626.752,
+    "heading": 110.73,
+    "parking": {
+      "x": 132886.444,
+      "y": 56.637,
+      "z": 283740.923,
+      "heading": 212.2
+    },
+    "populationAnchors": [
+      {
+        "base": "arf_eu_lufthangar",
+        "x": 132026.156,
+        "y": 56.637,
+        "z": 283033.808,
+        "heading": 211.72
+      }
+    ],
     "side": "axis"
   },
   {
     "id": "af_guetersloh",
     "name": "G\u00fctersloh",
     "mapId": "rheinland",
-    "x": 244000,
-    "z": 300000,
-    "heading": 90,
+    "x": 260973.228,
+    "y": 63.809,
+    "z": 362791.323,
+    "heading": 135.69,
+    "parking": {
+      "x": 260736.956,
+      "y": 63.809,
+      "z": 363560.089,
+      "heading": 225
+    },
+    "populationAnchors": [
+      {
+        "base": "arf_hangarbox",
+        "x": 260838.487,
+        "y": 63.809,
+        "z": 363613.544,
+        "heading": 42.36
+      },
+      {
+        "base": "arf_hangarbox",
+        "x": 260742.16,
+        "y": 63.809,
+        "z": 363717.729,
+        "heading": 43.46
+      },
+      {
+        "base": "arf_hangarbox",
+        "x": 260618.353,
+        "y": 63.809,
+        "z": 363827.483,
+        "heading": 64.88
+      }
+    ],
     "side": "axis"
   }
 ]

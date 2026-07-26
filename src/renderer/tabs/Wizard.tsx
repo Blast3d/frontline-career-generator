@@ -52,7 +52,7 @@ export function Wizard() {
           </p>
           <p className="dim small">
             Setup takes about a minute: point the app at your IL-2 folder, confirm mission logging is on, and
-            found your first campaign.
+            create your first campaign.
           </p>
           <div className="btnrow"><button className="btn primary" onClick={() => setStep(1)}>Begin setup</button></div>
           <div className="disclaimer">
@@ -99,10 +99,10 @@ export function Wizard() {
       {step === 2 && (
         <Panel title="Step 2 · Ready">
           <p>
-            The operations room is set up. Next you'll found a campaign: pick a map, a squadron and a name for
+            The operations room is set up. Next you'll create a campaign: pick a map, a squadron and a name for
             your pilot. You can revisit installation checks any time on the Diagnostics tab.
           </p>
-          <div className="btnrow"><button className="btn primary" onClick={finish}>Found my first campaign</button></div>
+          <div className="btnrow"><button className="btn primary" onClick={finish}>Create my first campaign</button></div>
         </Panel>
       )}
     </div>

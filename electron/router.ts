@@ -4,7 +4,7 @@ import { Db } from "../src/core/db/database.js";
 import { loadDatasetPack, listDatasetPacks, World } from "../src/core/data/loader.js";
 import { createCampaign, addPersona, generatePilotName, CreateCampaignInput, DEFAULT_PREFS } from "../src/core/campaign/create.js";
 import { Rng, hashSeed } from "../src/core/util/rng.js";
-import { getCampaign, listCampaigns, pilotsOf, aircraftOf, squadronBoards, savePrefs } from "../src/core/campaign/state.js";
+import { getCampaign, listCampaigns, pilotsOf, aircraftOf, squadronBoards, savePrefs, deleteCampaign } from "../src/core/campaign/state.js";
 import { passTime } from "../src/core/mission/service.js";
 import {
   generateMission, currentDraft, updateDraftPlan, crewOptions, exportDraft,
@@ -148,9 +148,14 @@ export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string
         ].sort();
         return { id: m.id, name: m.name, start: dates[0] ?? "1942-11-01", end: dates[dates.length - 1] ?? dates[0] ?? "1943-02-01" };
       }),
-      squadrons: ctx.world.ds.squadrons.map((s) => ({
-        id: s.id, name: s.name, code: s.code, side: s.side, role: s.role, service: s.service, mapId: s.mapId
-      }))
+      squadrons: ctx.world.ds.squadrons.map((s) => {
+        const firstAircraft = [...s.aircraft].sort((a, b) => a.from.localeCompare(b.from))[0];
+        const aircraftType = ctx.world.aircraftType(firstAircraft.typeId);
+        return {
+          id: s.id, name: s.name, code: s.code, side: s.side, role: s.role, service: s.service, mapId: s.mapId,
+          aircraftTypeId: aircraftType.id, aircraftName: aircraftType.name
+        };
+      })
     }),
 
     // --- campaign -----------------------------------------------------------
@@ -169,7 +174,7 @@ export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string
       };
       const id = createCampaign(ctx.db, ctx.world, input);
       if (p.prefs && Object.keys(p.prefs).length) {
-        savePrefs(ctx.db, id, { ...DEFAULT_PREFS, ...p.prefs });
+        savePrefs(ctx.db, id, { ...getCampaign(ctx.db, id).prefs, ...p.prefs });
       }
       ctx.config.activeCampaignId = id;
       ctx.saveConfig();
@@ -177,6 +182,17 @@ export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string
       return id;
     },
     "campaign.activate": (p: { id: string }) => { ctx.config.activeCampaignId = p.id; ctx.saveConfig(); },
+    "campaign.delete": (p: { id: string }) => {
+      const camp = getCampaign(ctx.db, p.id);
+      const backupPath = ctx.db.backup(ctx.opts.backupDir, `pre-delete-${camp.name.replace(/\W+/g, "_")}`);
+      deleteCampaign(ctx.db, p.id);
+      if (ctx.config.activeCampaignId === p.id) {
+        ctx.config.activeCampaignId = listCampaigns(ctx.db)[0]?.id ?? null;
+      }
+      ctx.db.save();
+      ctx.saveConfig();
+      return { activeCampaignId: ctx.config.activeCampaignId, backupPath };
+    },
     "campaign.dashboard": () => {
       const id = requireCampaign();
       const camp = getCampaign(ctx.db, id);
@@ -204,6 +220,10 @@ export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string
     "campaign.prefs": (p: { prefs: typeof DEFAULT_PREFS }) => {
       const id = requireCampaign();
       savePrefs(ctx.db, id, p.prefs);
+      const draft = currentDraft(ctx.db, id);
+      if (draft && (draft.status === "draft" || draft.status === "exported")) {
+        updateDraftPlan(ctx.db, ctx.world, id, draft.id, () => undefined);
+      }
       ctx.db.save();
     },
     "campaign.roster": (p: { squadronId?: string }) => {

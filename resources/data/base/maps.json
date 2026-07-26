@@ -2,8 +2,8 @@
   {
     "id": "rheinland",
     "name": "Rhineland \u2014 Ardennes & Bodenplatte, winter 1944\u201345",
-    "sizeX": 324608,
-    "sizeZ": 401408,
+    "sizeX": 384000,
+    "sizeZ": 460800,
     "guiMap": "rheinland-winter",
     "seasons": {
       "autumn": {
@@ -13,9 +13,9 @@
         "seasonPrefix": "au"
       },
       "winter": {
-        "hmap": "graphics\\LANDSCAPE_Rheinland_w\\height.hini",
-        "textures": "graphics\\LANDSCAPE_Rheinland_w\\textures.tini",
-        "forests": "graphics\\LANDSCAPE_Rheinland_w\\trees\\woods.wds",
+        "hmap": "graphics\\LANDSCAPE_Rheinland_wi\\height.hini",
+        "textures": "graphics\\LANDSCAPE_Rheinland_wi\\textures.tini",
+        "forests": "graphics\\LANDSCAPE_Rheinland_wi\\trees\\woods.wds",
         "seasonPrefix": "wi"
       }
     },
@@ -23,96 +23,96 @@
     "towns": [
       {
         "name": "Antwerp",
-        "x": 225000,
-        "z": 62000
+        "x": 190944,
+        "z": 91081
       },
       {
         "name": "Brussels",
-        "x": 180000,
-        "z": 70000
+        "x": 146770,
+        "z": 83268
       },
       {
         "name": "Li\u00e8ge",
-        "x": 132000,
-        "z": 130000
+        "x": 122404,
+        "z": 163469
       },
       {
         "name": "Maastricht",
-        "x": 158000,
-        "z": 138000
+        "x": 144282,
+        "z": 180147
       },
       {
         "name": "Aachen",
-        "x": 138000,
-        "z": 152000
+        "x": 133153,
+        "z": 206220
       },
       {
         "name": "Eindhoven",
-        "x": 208000,
-        "z": 130000
+        "x": 207338,
+        "z": 167604
       },
       {
         "name": "Nijmegen",
-        "x": 235000,
-        "z": 168000
+        "x": 253559,
+        "z": 194129
       },
       {
         "name": "Arnhem",
-        "x": 245000,
-        "z": 172000
+        "x": 268614,
+        "z": 197980
       },
       {
         "name": "Wesel",
-        "x": 215000,
-        "z": 200000
+        "x": 231461,
+        "z": 246119
       },
       {
         "name": "Duisburg",
-        "x": 185000,
-        "z": 202000
+        "x": 205289,
+        "z": 256066
       },
       {
         "name": "D\u00fcsseldorf",
-        "x": 168000,
-        "z": 198000
+        "x": 184919,
+        "z": 256295
       },
       {
         "name": "Cologne",
-        "x": 128000,
-        "z": 188000
+        "x": 152865,
+        "z": 270537
       },
       {
         "name": "Bonn",
-        "x": 108000,
-        "z": 192000
+        "x": 128200,
+        "z": 278323
       },
       {
         "name": "M\u00fcnster",
-        "x": 250000,
-        "z": 258000
+        "x": 263924,
+        "z": 316926
       },
       {
         "name": "Bastogne",
-        "x": 52000,
-        "z": 118000
+        "x": 48832,
+        "z": 178242
       },
       {
         "name": "St. Vith",
-        "x": 70000,
-        "z": 142000
+        "x": 79029,
+        "z": 208434
       },
       {
         "name": "Malmedy",
-        "x": 88000,
-        "z": 138000
+        "x": 95446,
+        "z": 202009
       },
       {
         "name": "Houffalize",
-        "x": 60000,
-        "z": 126000
+        "x": 63643,
+        "z": 183974
       }
     ],
-    "note": "Approximate planning coordinates. x south\u2192north, z west\u2192east, meters \u2014 edit freely."
+    "note": "Map bounds and town reference points are editor-validated IL-2 coordinates. x south\u2192north, z west\u2192east, meters."
   },
   {
     "id": "stalingrad",

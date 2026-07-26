@@ -5,6 +5,7 @@ import { activePilots, readyAircraft, getCampaign } from "../campaign/state.js";
 import type { MissionTemplate } from "../data/types.js";
 import type { WeatherRoll } from "./weather.js";
 import { dist } from "../util/geo.js";
+import { formatAltitude, formatDistance } from "../util/units.js";
 
 export interface RationaleItem {
   factor: string;
@@ -33,7 +34,10 @@ export function selectMission(
   const sq = world.squadron(squadronId);
   const field = world.squadronAirfield(sq, camp.currentDate);
   const front = world.frontLine(camp.mapId, camp.currentDate);
-  const frontDistKm = Math.min(...front.map((p) => dist(p, { x: field.x, z: field.z }))) / 1000;
+  const frontDistM = Math.min(...front.map((p) => dist(p, { x: field.x, z: field.z })));
+  const frontDistKm = frontDistM / 1000;
+  const units = camp.prefs.unitSystem;
+  const distanceDecimals = 1;
   const pilots = activePilots(db, campaignId, squadronId);
   const planes = readyAircraft(db, campaignId, squadronId);
   const avgFatigue = pilots.length ? pilots.reduce((s, p) => s + p.fatigue, 0) / pilots.length : 0;
@@ -50,11 +54,11 @@ export function selectMission(
     notes.push({ factor: "Squadron role", detail: `${sq.role} squadrons fly ${t.name.toLowerCase()} (base weight ${t.roles[sq.role]})`, effect: t.roles[sq.role] ?? 0 });
 
     if (weather.ceilingM < t.minCeilingM) {
-      notes.push({ factor: "Cloud base", detail: `Cloud base ${weather.ceilingM} m is below the ${t.minCeilingM} m this profile needs`, effect: 0 });
+      notes.push({ factor: "Cloud base", detail: `Cloud base ${formatAltitude(weather.ceilingM, units)} is below the ${formatAltitude(t.minCeilingM, units)} this profile needs`, effect: 0 });
       return { weight: 0, notes };
     }
     if (weather.visibilityM < t.minVisibilityM) {
-      notes.push({ factor: "Visibility", detail: `Visibility ${weather.visibilityM} m under the ${t.minVisibilityM} m minimum`, effect: 0 });
+      notes.push({ factor: "Visibility", detail: `Visibility ${formatDistance(weather.visibilityM, units, distanceDecimals)} under the ${formatDistance(t.minVisibilityM, units, distanceDecimals)} minimum`, effect: 0 });
       return { weight: 0, notes };
     }
     if (planes.length < t.flightSize[0]) {
@@ -67,7 +71,7 @@ export function selectMission(
     }
     if (frontDistKm > t.targetRangeKm[1] * 1.6) {
       w *= 0.4;
-      notes.push({ factor: "Front distance", detail: `Front is ${frontDistKm.toFixed(0)} km out — beyond comfortable radius for this profile`, effect: 0.4 });
+      notes.push({ factor: "Front distance", detail: `Front is ${formatDistance(frontDistM, units, distanceDecimals)} out — beyond comfortable radius for this profile`, effect: 0.4 });
     }
     if (recent.includes(t.id)) {
       w *= 0.55;
@@ -98,9 +102,9 @@ export function selectMission(
   }
 
   globalRationale.push(
-    { factor: "Weather", detail: `${weather.entry.name}: cloud base ${weather.ceilingM} m, visibility ${(weather.visibilityM / 1000).toFixed(0)} km`, effect: 1 },
+    { factor: "Weather", detail: `${weather.entry.name}: cloud base ${formatAltitude(weather.ceilingM, units)}, visibility ${formatDistance(weather.visibilityM, units, distanceDecimals)}`, effect: 1 },
     { factor: "Serviceability", detail: `${planes.length} aircraft on the line, ${pilots.length} pilots fit to fly`, effect: 1 },
-    { factor: "Front", detail: `Nearest front trace ${frontDistKm.toFixed(0)} km from ${field.name}`, effect: 1 }
+    { factor: "Front", detail: `Nearest front trace ${formatDistance(frontDistM, units, distanceDecimals)} from ${field.name}`, effect: 1 }
   );
 
   return {

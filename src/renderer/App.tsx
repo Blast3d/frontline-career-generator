@@ -12,6 +12,7 @@ import { AarTab } from "./tabs/AarTab.js";
 import { JournalTab } from "./tabs/JournalTab.js";
 import { SettingsTab } from "./tabs/SettingsTab.js";
 import { DiagnosticsTab } from "./tabs/DiagnosticsTab.js";
+import { formatTemperature } from "../core/util/units.js";
 
 export type TabId = "campaign" | "mission" | "map" | "roster" | "aircraft" | "intel" | "aar" | "journal" | "settings" | "diagnostics";
 
@@ -87,6 +88,7 @@ export function App() {
   const persona = dash?.persona as Record<string, unknown> | null;
   const lastWorld = (dash?.events ?? []).find((e) => e.kind === "world" || e.kind === "front");
   const draft = dash?.draft ?? null;
+  const units = camp?.prefs.unitSystem ?? "metric";
 
   return (
     <ShellCtx.Provider value={shell}>
@@ -100,8 +102,9 @@ export function App() {
           <div className="cell"><span className="k">Date</span><span className="v">{camp ? fmtDate(camp.currentDate) : ""}</span></div>
           <div className="cell"><span className="k">Turn</span><span className="v">{camp?.turn}</span></div>
           <div className="cell"><span className="k">Pilot</span><span className="v">{persona ? String(persona.name) : "—"}</span></div>
-          <div className="cell"><span className="k">Weather</span><span className="v">{draft ? `${draft.plan.weather.entry.name}, ${draft.plan.weather.temperature}°C` : "await orders"}</span></div>
+          <div className="cell"><span className="k">Weather</span><span className="v">{draft ? `${draft.plan.weather.entry.name}, ${formatTemperature(draft.plan.weather.temperature, units)}` : "await orders"}</span></div>
           <div className="cell ticker"><span className="k">Situation</span><span className="v">{lastWorld ? String(lastWorld.title) : "Sector quiet."}</span></div>
+          <div className="cell"><button className="btn sm brass" onClick={() => setScreen("newCampaign")}>New Campaign</button></div>
         </div>
         <div className="tabs">
           {TABS.map((t) => (

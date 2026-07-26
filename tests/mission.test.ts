@@ -80,14 +80,66 @@ describe("campaign + mission pipeline", () => {
     const text = previewMissionText(world, draft, "stalingrad");
     expect(text).toContain("# Mission File Version = 1.0;");
     expect(text).toContain('GuiMap = "stalingrad-1942"');
+    expect(text).toContain("MissionType = 0;");
+    expect(text).not.toContain("MissionType = 1151;");
     expect(text).toContain("MCU_TR_MissionBegin");
     expect(text).toContain("MCU_Icon");
-    // Exactly one player-controlled aircraft.
-    expect(text.match(/AILevel = 0;/g)?.length).toBe(1);
-    // Waypoints chain to something (Targets never all empty).
-    expect(text).toMatch(/MCU_Waypoint[\s\S]*?Targets = \[\d/);
+    expect(text).toContain("IconId = 901;");
+    expect(text).toContain("IconId = 902;");
+    expect(text).toContain("IconId = 904;");
+    expect(text.match(/IconId = 902;/g)?.length).toBe(1);
+    expect(text).toContain("LineType = 14;");
+    expect(text).toContain("LineType = 15;");
+    expect(text).toContain("LineType = 13;");
+    expect(text).toContain("MCU_TR_Subtitle");
+    expect(text).toContain("Plane\r\n{");
+    expect(text).not.toContain("Airplane\r\n{");
+    expect(text.replace(/\r\n/g, "")).not.toContain("\n");
+    expect(text).not.toMatch(/[^\x09\x0a\x0d\x20-\x7e]/);
+    expect(text).not.toContain("Airfield\r\n{");
+    expect(text.includes("Vehicle\r\n{")).toBe(
+      draft.plan.groundObjects.some((object) => object.y !== undefined)
+    );
+    expect(text).toContain("Time = 5;");
+    expect(text).not.toContain("Timer = 5;");
+    expect(text).toContain("Haze = 0.6;");
+    expect(text).toContain("LayerFog = 1;");
+    expect(text).toContain("TaskType = 0;");
+    expect(text).toContain("IconType = 902;");
+    // Service vehicles may use AI level 0; exactly one plane is player-controlled.
+    const planeBlocks = text.match(/^Plane\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [];
+    expect(planeBlocks.filter((candidate) => candidate.includes("AILevel = 0;"))).toHaveLength(1);
+    // Waypoints control the flight leader, with wingmen linked to that leader.
+    const playerPlane = planeBlocks.find((candidate) => candidate.includes("AILevel = 0;"))!;
+    const playerPlaneId = Number(playerPlane.match(/^\s*Index = (\d+);$/m)?.[1]);
+    const leaderEntityId = Number(playerPlane.match(/^\s*LinkTrId = (\d+);$/m)?.[1]);
+    const entityBlocks = text.match(/^MCU_TR_Entity\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [];
+    const leaderEntity = entityBlocks.find((candidate) =>
+      candidate.includes(`Index = ${leaderEntityId};`)
+    )!;
+    expect(leaderEntity).toContain("Targets = [];");
+    expect(leaderEntity).toContain(`MisObjID = ${playerPlaneId};`);
+    expect(entityBlocks.some((candidate) =>
+      candidate.includes(`Targets = [${leaderEntityId}];`) &&
+      !candidate.includes(`MisObjID = ${playerPlaneId};`)
+    )).toBe(true);
+    expect(text).toMatch(new RegExp(`MCU_Waypoint[\\s\\S]*?Objects = \\[${leaderEntityId}\\];`));
+    const waypointBlocks = text.match(/^MCU_Waypoint\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [];
+    const missionNumber = (value: number) => Number.isInteger(value) ? String(value) : value.toFixed(3);
+    for (const waypoint of draft.plan.waypoints.slice(1)) {
+      const waypointBlock = waypointBlocks.find((candidate) =>
+        candidate.includes(`Name = "${waypoint.label}";`)
+      );
+      expect(waypointBlock, `exported waypoint ${waypoint.label}`).toBeDefined();
+      expect(waypointBlock).toContain(`XPos = ${missionNumber(waypoint.x)};`);
+      expect(waypointBlock).toContain(`YPos = ${missionNumber(waypoint.altM)};`);
+      expect(waypointBlock).toContain(`ZPos = ${missionNumber(waypoint.z)};`);
+    }
     // The date uses the game's DD.MM.YYYY format.
     expect(text).toContain("Date = 05.11.1942;");
+    expect(draft.briefing).toContain("\nORDERS\n");
+    expect(draft.briefing).toContain("\nROUTE\n");
+    expect(draft.briefing).toContain("\nTHREATS\n");
     const persisted = currentDraft(db, id);
     expect(persisted?.id).toBe(draft.id);
   });

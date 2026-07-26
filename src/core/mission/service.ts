@@ -65,7 +65,7 @@ export function generateMission(db: Db, world: World, campaignId: string, opts: 
   const weather = rollWeather(world, camp.mapId, camp.currentDate, rng.fork("weather"));
   const sel = selectMission(db, world, campaignId, squadronId, weather, rng.fork("select"), opts.forceTemplateId);
   const plan = planMission(db, world, campaignId, squadronId, sel.template, weather, rng.fork("plan"));
-  const briefing = buildBriefing(world, plan, sel.template);
+  const briefing = buildBriefing(world, plan, sel.template, camp.prefs.unitSystem);
 
   const id = newId("msn");
   db.run(
@@ -84,7 +84,7 @@ export function updateDraftPlan(db: Db, world: World, campaignId: string, missio
   if (draft.status !== "draft" && draft.status !== "exported") throw new Error("This mission is already resolved.");
   mutate(draft.plan);
   const template = world.templates().find((t) => t.id === draft.templateId)!;
-  const briefing = buildBriefing(world, draft.plan, template);
+  const briefing = buildBriefing(world, draft.plan, template, getCampaign(db, campaignId).prefs.unitSystem);
   db.run("UPDATE missions SET plan_json=?, briefing=?, status='draft' WHERE id=?", [JSON.stringify(draft.plan), briefing, missionId]);
   return currentDraft(db, campaignId)!;
 }
@@ -131,14 +131,14 @@ export function exportDraft(
   const draft = rowToDraft(r);
   const camp = getCampaign(db, campaignId);
 
-  const issues = validatePlan(world, draft.plan, camp.mapId, ownedPacks);
+  const issues = validatePlan(world, draft.plan, camp.mapId, ownedPacks, camp.prefs.unitSystem);
   if (issues.some((i) => i.level === "error")) return { issues, exported: null, backupPath: null };
 
   const backupPath = db.backup(backupDir, `pre-export-${camp.name.replace(/\W+/g, "_")}`);
   const fileBase = missionFileBase(camp.name, draft.turn);
   const title = `${draft.templateName} — ${toDisplayDate(draft.date)}`;
   const exported = exportMission(world, draft.plan, camp.mapId, il2Root, fileBase, title, draft.briefing, {
-    runResaver: camp.prefs.autoResave
+    runResaver: true
   });
   db.run("UPDATE missions SET status='exported', file_base=? WHERE id=?", [fileBase, missionId]);
   db.save();

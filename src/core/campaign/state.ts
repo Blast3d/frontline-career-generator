@@ -57,8 +57,9 @@ export function mapCampaign(r: Row): CampaignRow {
   let prefs: CampaignPrefs;
   try {
     prefs = { ...DEFAULT_PREFS, ...JSON.parse(String(r.prefs_json)) };
+    if (prefs.unitSystem !== "imperial") prefs.unitSystem = "metric";
   } catch {
-    prefs = DEFAULT_PREFS;
+    prefs = { ...DEFAULT_PREFS };
   }
   return {
     id: String(r.id), name: String(r.name), dataset: String(r.dataset), mapId: String(r.map_id),
@@ -167,4 +168,24 @@ export function squadronBoards(db: Db, world: World, campaignId: string): Squadr
 
 export function savePrefs(db: Db, campaignId: string, prefs: CampaignPrefs): void {
   db.run("UPDATE campaigns SET prefs_json=? WHERE id=?", [JSON.stringify(prefs), campaignId]);
+}
+
+export function deleteCampaign(db: Db, campaignId: string): void {
+  if (!db.get("SELECT id FROM campaigns WHERE id=?", [campaignId])) {
+    throw new Error("Campaign not found");
+  }
+
+  db.transaction(() => {
+    db.run("DELETE FROM imported_logs WHERE campaign_id=?", [campaignId]);
+    db.run("DELETE FROM claims WHERE campaign_id=?", [campaignId]);
+    db.run("DELETE FROM missions WHERE campaign_id=?", [campaignId]);
+    db.run("DELETE FROM replacements WHERE campaign_id=?", [campaignId]);
+    db.run("DELETE FROM aircraft WHERE campaign_id=?", [campaignId]);
+    db.run("DELETE FROM personas WHERE campaign_id=?", [campaignId]);
+    db.run("DELETE FROM pilots WHERE campaign_id=?", [campaignId]);
+    db.run("DELETE FROM squadron_state WHERE campaign_id=?", [campaignId]);
+    db.run("DELETE FROM events WHERE campaign_id=?", [campaignId]);
+    db.run("DELETE FROM journal WHERE campaign_id=?", [campaignId]);
+    db.run("DELETE FROM campaigns WHERE id=?", [campaignId]);
+  });
 }

@@ -1,4 +1,15 @@
 import { World } from "../../data/loader.js";
+import { formatAltitude, type UnitSystem } from "../../util/units.js";
+import {
+  isVerifiedAirfieldSupportAsset,
+  STATIC_AIRCRAFT_BASENAME,
+  type ParkingSize
+} from "../airfieldPopulation.js";
+import {
+  airfieldMovementClearance,
+  RUNWAY_SCENERY_CLEARANCE_M,
+  TAXI_SCENERY_CLEARANCE_M
+} from "../airfieldGeometry.js";
 import type { MissionPlan } from "../plan.js";
 
 export interface ValidationIssue {
@@ -9,7 +20,13 @@ export interface ValidationIssue {
 
 /** Pre-export checks so failures happen here, with a readable message, instead of a
  *  cryptic in-game load error. `ownedPacks` comes from Settings ("Content owned"). */
-export function validatePlan(world: World, plan: MissionPlan, mapId: string, ownedPacks: string[]): ValidationIssue[] {
+export function validatePlan(
+  world: World,
+  plan: MissionPlan,
+  mapId: string,
+  ownedPacks: string[],
+  units: UnitSystem = "metric"
+): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const owned = new Set(ownedPacks.map((p) => p.toUpperCase()));
 
@@ -30,9 +47,112 @@ export function validatePlan(world: World, plan: MissionPlan, mapId: string, own
     const et = world.aircraftType(ef.typeId);
     need(et.contentPack, `Enemy aircraft ${et.name}`);
   }
+  for (const flight of plan.ambientFlights ?? []) {
+    const aircraft = world.aircraftType(flight.typeId);
+    need(aircraft.contentPack, `Ambient aircraft ${aircraft.name}`);
+    if (flight.route.length < 2) {
+      issues.push({
+        level: "error",
+        code: "ambient-route-short",
+        message: `${aircraft.name} ambient activity has fewer than two route points.`
+      });
+    }
+    if (flight.attack.routeIndex < 1 || flight.attack.routeIndex >= flight.route.length) {
+      issues.push({
+        level: "error",
+        code: "ambient-attack-route",
+        message: `${aircraft.name} ambient attack is not attached to a valid route point.`
+      });
+    }
+  }
   for (const g of plan.groundObjects) {
     const vt = world.ds.vehicles.find((v) => v.id === g.vehicleTypeId);
     if (vt) need(vt.contentPack, `Ground object ${vt.name}`);
+  }
+  const parkingSizeRank: Record<ParkingSize, number> = { small: 0, medium: 1, large: 2 };
+  const checkedStaticTypes = new Set<string>();
+  for (const population of plan.airfieldPopulations ?? []) {
+    let field;
+    try {
+      field = world.airfield(population.airfieldId);
+    } catch {
+      issues.push({
+        level: "error",
+        code: "airfield-population-field",
+        message: `Airfield population references unknown field "${population.airfieldId}".`
+      });
+      continue;
+    }
+    const slots = new Map(population.parkingSlots.map((slot) => [slot.id, slot]));
+    const usedSlots = new Set<string>();
+    for (const aircraft of population.staticAircraft) {
+      let aircraftType;
+      try {
+        aircraftType = world.aircraftType(aircraft.typeId);
+      } catch {
+        issues.push({
+          level: "error",
+          code: "airfield-static-type",
+          message: `${field.name} references unknown parked aircraft "${aircraft.typeId}".`
+        });
+        continue;
+      }
+      if (!checkedStaticTypes.has(aircraftType.id)) {
+        need(aircraftType.contentPack, `Parked aircraft ${aircraftType.name}`);
+        checkedStaticTypes.add(aircraftType.id);
+      }
+      if (!STATIC_AIRCRAFT_BASENAME[aircraftType.id]) {
+        issues.push({
+          level: "error",
+          code: "airfield-static-asset",
+          message: `${aircraftType.name} has no verified IL-2 static-aircraft asset.`
+        });
+      }
+      const slot = slots.get(aircraft.slotId);
+      if (!slot) {
+        issues.push({
+          level: "error",
+          code: "airfield-parking-slot",
+          message: `${field.name} parked ${aircraftType.name} is not assigned to a prepared slot.`
+        });
+        continue;
+      }
+      if (usedSlots.has(slot.id)) {
+        issues.push({
+          level: "error",
+          code: "airfield-parking-occupied",
+          message: `${field.name} prepared slot "${slot.id}" is occupied more than once.`
+        });
+      }
+      usedSlots.add(slot.id);
+      if (parkingSizeRank[aircraft.size] > parkingSizeRank[slot.maxSize]) {
+        issues.push({
+          level: "error",
+          code: "airfield-parking-size",
+          message: `${aircraftType.name} is too large for prepared slot "${slot.id}" at ${field.name}.`
+        });
+      }
+    }
+    for (const support of population.support) {
+      if (!isVerifiedAirfieldSupportAsset(support.asset)) {
+        issues.push({
+          level: "error",
+          code: "airfield-support-asset",
+          message: `${field.name} ${support.label} uses an unverified IL-2 asset.`
+        });
+      }
+      const clearance = airfieldMovementClearance(field, support);
+      if (
+        clearance.runwayM < RUNWAY_SCENERY_CLEARANCE_M ||
+        clearance.taxiM < TAXI_SCENERY_CLEARANCE_M
+      ) {
+        issues.push({
+          level: "error",
+          code: "airfield-movement-obstruction",
+          message: `${field.name} ${support.label} obstructs the runway or a verified taxi route.`
+        });
+      }
+    }
   }
 
   try {
@@ -59,7 +179,7 @@ export function validatePlan(world: World, plan: MissionPlan, mapId: string, own
     issues.push({ level: "error", code: "route-short", message: "Route has fewer than three waypoints." });
   }
   if (plan.weather.ceilingM < 350) {
-    issues.push({ level: "warning", code: "low-ceiling", message: `Cloud base is only ${plan.weather.ceilingM} m — expect hard instrument conditions.` });
+    issues.push({ level: "warning", code: "low-ceiling", message: `Cloud base is only ${formatAltitude(plan.weather.ceilingM, units)} — expect hard instrument conditions.` });
   }
   return issues;
 }

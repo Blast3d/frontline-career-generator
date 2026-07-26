@@ -2,6 +2,7 @@ import React, { useContext, useState } from "react";
 import { call, fmtDate, pct } from "../api.js";
 import { ShellCtx } from "../App.js";
 import { Panel, Chip, Bar, ErrorBox } from "../ui.js";
+import { formatDistance } from "../../core/util/units.js";
 
 const SERVICE_SHORT: Record<string, string> = { vvs: "VVS", usaaf: "USAAF", raf: "RAF", luftwaffe: "LW" };
 
@@ -93,7 +94,7 @@ export function CampaignTab() {
             <div className="kv">
               <span className="k">Allied supply</span><span><Bar v={d.camp.supplyAllied} warnBelow={0.5} /> {pct(d.camp.supplyAllied)}</span>
               <span className="k">Axis supply</span><span><Bar v={d.camp.supplyAxis} warnBelow={0.5} /> {pct(d.camp.supplyAxis)}</span>
-              <span className="k">Front drift</span><span className="mono">{(d.camp.frontShiftM / 1000).toFixed(1)} km vs. historical line</span>
+              <span className="k">Front drift</span><span className="mono">{formatDistance(d.camp.frontShiftM, d.camp.prefs.unitSystem)} vs. historical line</span>
             </div>
           </Panel>
           <Panel title="Latest signals">

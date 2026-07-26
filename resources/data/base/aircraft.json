@@ -6,6 +6,7 @@
     "roles": [
       "fighter"
     ],
+    "parkingSize": "small",
     "script": "LuaScripts\\WorldObjects\\Planes\\lagg3s29.txt",
     "model": "graphics\\planes\\lagg3s29\\lagg3s29.mgm",
     "cruiseKph": 400,
@@ -40,6 +41,7 @@
     "roles": [
       "fighter"
     ],
+    "parkingSize": "small",
     "script": "LuaScripts\\WorldObjects\\Planes\\yak1s69.txt",
     "model": "graphics\\planes\\yak1s69\\yak1s69.mgm",
     "cruiseKph": 420,
@@ -68,6 +70,7 @@
     "roles": [
       "fighter"
     ],
+    "parkingSize": "small",
     "script": "LuaScripts\\WorldObjects\\Planes\\la5s8.txt",
     "model": "graphics\\planes\\la5s8\\la5s8.mgm",
     "cruiseKph": 430,
@@ -96,6 +99,7 @@
     "roles": [
       "attack"
     ],
+    "parkingSize": "medium",
     "script": "LuaScripts\\WorldObjects\\Planes\\il2m42.txt",
     "model": "graphics\\planes\\il2m42\\il2m42.mgm",
     "cruiseKph": 340,
@@ -138,6 +142,7 @@
       "dive_bomber",
       "recon"
     ],
+    "parkingSize": "large",
     "script": "LuaScripts\\WorldObjects\\Planes\\pe2s87.txt",
     "model": "graphics\\planes\\pe2s87\\pe2s87.mgm",
     "cruiseKph": 400,
@@ -173,6 +178,7 @@
       "level_bomber",
       "transport"
     ],
+    "parkingSize": "small",
     "script": "LuaScripts\\WorldObjects\\Planes\\u2vs.txt",
     "model": "graphics\\planes\\u2vs\\u2vs.mgm",
     "cruiseKph": 120,
@@ -195,6 +201,7 @@
     "roles": [
       "fighter"
     ],
+    "parkingSize": "small",
     "script": "LuaScripts\\WorldObjects\\Planes\\bf109f4.txt",
     "model": "graphics\\planes\\bf109f4\\bf109f4.mgm",
     "cruiseKph": 450,
@@ -223,6 +230,7 @@
     "roles": [
       "fighter"
     ],
+    "parkingSize": "small",
     "script": "LuaScripts\\WorldObjects\\Planes\\bf109g2.txt",
     "model": "graphics\\planes\\bf109g2\\bf109g2.mgm",
     "cruiseKph": 460,
@@ -252,6 +260,7 @@
       "fighter",
       "attack"
     ],
+    "parkingSize": "small",
     "script": "LuaScripts\\WorldObjects\\Planes\\fw190a3.txt",
     "model": "graphics\\planes\\fw190a3\\fw190a3.mgm",
     "cruiseKph": 450,
@@ -281,6 +290,7 @@
       "dive_bomber",
       "attack"
     ],
+    "parkingSize": "medium",
     "script": "LuaScripts\\WorldObjects\\Planes\\ju87d3.txt",
     "model": "graphics\\planes\\ju87d3\\ju87d3.mgm",
     "cruiseKph": 300,
@@ -310,6 +320,7 @@
       "level_bomber",
       "recon"
     ],
+    "parkingSize": "large",
     "script": "LuaScripts\\WorldObjects\\Planes\\ju88a4.txt",
     "model": "graphics\\planes\\ju88a4\\ju88a4.mgm",
     "cruiseKph": 380,
@@ -345,6 +356,7 @@
       "level_bomber",
       "transport"
     ],
+    "parkingSize": "large",
     "script": "LuaScripts\\WorldObjects\\Planes\\he111h6.txt",
     "model": "graphics\\planes\\he111h6\\he111h6.mgm",
     "cruiseKph": 340,
@@ -374,6 +386,7 @@
       "fighter",
       "attack"
     ],
+    "parkingSize": "medium",
     "script": "LuaScripts\\WorldObjects\\Planes\\p47d28.txt",
     "model": "graphics\\planes\\p47d28\\p47d28.mgm",
     "cruiseKph": 450,
@@ -414,6 +427,7 @@
     "roles": [
       "fighter"
     ],
+    "parkingSize": "small",
     "script": "LuaScripts\\WorldObjects\\Planes\\p51d15.txt",
     "model": "graphics\\planes\\p51d15\\p51d15.mgm",
     "cruiseKph": 470,
@@ -443,6 +457,7 @@
       "fighter",
       "attack"
     ],
+    "parkingSize": "medium",
     "script": "LuaScripts\\WorldObjects\\Planes\\p38j25.txt",
     "model": "graphics\\planes\\p38j25\\p38j25.mgm",
     "cruiseKph": 440,
@@ -477,6 +492,7 @@
     "roles": [
       "fighter"
     ],
+    "parkingSize": "small",
     "script": "LuaScripts\\WorldObjects\\Planes\\bf109g14.txt",
     "model": "graphics\\planes\\bf109g14\\bf109g14.mgm",
     "cruiseKph": 460,
@@ -505,6 +521,7 @@
     "roles": [
       "fighter"
     ],
+    "parkingSize": "small",
     "script": "LuaScripts\\WorldObjects\\Planes\\bf109k4.txt",
     "model": "graphics\\planes\\bf109k4\\bf109k4.mgm",
     "cruiseKph": 480,
@@ -528,6 +545,7 @@
       "fighter",
       "attack"
     ],
+    "parkingSize": "small",
     "script": "LuaScripts\\WorldObjects\\Planes\\fw190a8.txt",
     "model": "graphics\\planes\\fw190a8\\fw190a8.mgm",
     "cruiseKph": 450,
@@ -556,6 +574,7 @@
     "roles": [
       "fighter"
     ],
+    "parkingSize": "small",
     "script": "LuaScripts\\WorldObjects\\Planes\\fw190d9.txt",
     "model": "graphics\\planes\\fw190d9\\fw190d9.mgm",
     "cruiseKph": 470,
@@ -584,6 +603,7 @@
     "roles": [
       "fighter"
     ],
+    "parkingSize": "small",
     "script": "LuaScripts\\WorldObjects\\Planes\\p51b5.txt",
     "model": "graphics\\planes\\p51b5\\p51b5.mgm",
     "cruiseKph": 450,

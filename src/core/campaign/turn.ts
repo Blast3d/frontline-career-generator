@@ -3,6 +3,7 @@ import { World } from "../data/loader.js";
 import { Rng, rngFor } from "../util/rng.js";
 import { newId } from "../util/id.js";
 import { addDays, cmpIso, toDisplayDate } from "../util/dates.js";
+import { formatDistance } from "../util/units.js";
 import { getCampaign, pilotsOf, mapPilot, mapAircraft, CampaignRow } from "./state.js";
 import { generatePilotName } from "./create.js";
 
@@ -263,7 +264,7 @@ export function resolveTurn(db: Db, world: World, campaignId: string): TurnRepor
     if (Math.abs(frontShiftKm) >= 0.8) {
       addEvent(db, campaignId, turn, newDate, "front",
         frontShiftKm * 1 > 0 ? "Front line pressed forward" : "Enemy pressure on the line",
-        `Ground fighting shifted the local front by about ${Math.abs(frontShiftKm).toFixed(1)} km. Convoys, artillery and armor are on the move; expect tasking to follow.`);
+        `Ground fighting shifted the local front by about ${formatDistance(Math.abs(frontShiftKm) * 1000, camp.prefs.unitSystem)}. Convoys, artillery and armor are on the move; expect tasking to follow.`);
     }
     if (alliedLosses + axisLosses > 0) {
       headlines.push(`Air activity: ${alliedSorties + axisSorties} sorties flown across the sector, ${alliedLosses + axisLosses} aircraft lost.`);

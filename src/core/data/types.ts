@@ -42,13 +42,72 @@ export const AirfieldSchema = z.object({
   name: z.string(),
   mapId: z.string(),
   x: z.number(),
+  /** runway-start terrain elevation in meters */
+  y: z.number().default(0),
   z: z.number(),
-  /** approximate runway heading in degrees for ground starts */
+  /** runway heading in degrees for ground starts */
   heading: z.number().default(90),
+  /** verified far end of the active runway */
+  runwayEnd: z.object({
+    x: z.number(),
+    y: z.number(),
+    z: z.number()
+  }).optional(),
+  /** verified taxi routes that generated scenery must not obstruct */
+  taxiPaths: z.array(z.array(z.object({
+    x: z.number(),
+    y: z.number(),
+    z: z.number()
+  })).min(2)).optional(),
+  /** prepared apron location used for parked aircraft and service groups */
+  parking: z.object({
+    x: z.number(),
+    y: z.number(),
+    z: z.number(),
+    heading: z.number()
+  }).optional(),
+  /** placed airfield structures whose known free bays can hold static aircraft */
+  populationAnchors: z.array(z.object({
+    base: z.string(),
+    x: z.number(),
+    y: z.number(),
+    z: z.number(),
+    heading: z.number()
+  })).optional(),
+  /** exact shipped-template positions for recognizable field infrastructure */
+  sceneryAnchors: z.array(z.object({
+    name: z.string(),
+    base: z.string(),
+    x: z.number(),
+    y: z.number(),
+    z: z.number(),
+    heading: z.number(),
+    durability: z.number().default(10000)
+  })).optional(),
   side: SideSchema,
   note: z.string().optional()
 });
 export type Airfield = z.infer<typeof AirfieldSchema>;
+
+export const StrategicLocationKindSchema = z.enum([
+  "ground_units", "artillery", "rail", "convoy", "bridge", "shipping", "recon_area"
+]);
+export type StrategicLocationKind = z.infer<typeof StrategicLocationKindSchema>;
+
+export const StrategicLocationSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  mapId: z.string(),
+  kinds: z.array(StrategicLocationKindSchema).min(1),
+  x: z.number(),
+  /** editor-validated terrain elevation in meters */
+  y: z.number(),
+  z: z.number(),
+  /** road, rail, bridge, battery, or waterfront axis */
+  heading: z.number().default(0),
+  note: z.string().optional()
+});
+export type StrategicLocation = z.infer<typeof StrategicLocationSchema>;
 
 export const PayloadOptionSchema = z.object({
   id: z.number(),
@@ -63,6 +122,8 @@ export const AircraftTypeSchema = z.object({
   name: z.string(),
   side: SideSchema,
   roles: z.array(RoleSchema),
+  /** footprint class used when assigning prepared airfield parking */
+  parkingSize: z.enum(["small", "medium", "large"]).default("medium"),
   /** path inside the game's virtual file system, e.g. LuaScripts\WorldObjects\Planes\lagg3s29.txt */
   script: z.string(),
   model: z.string(),
@@ -212,6 +273,7 @@ export const DatasetSchema = z.object({
   pack: z.object({ id: z.string(), name: z.string(), version: z.string(), authors: z.array(z.string()).default([]) }),
   maps: z.array(MapDefSchema),
   airfields: z.array(AirfieldSchema),
+  strategicLocations: z.array(StrategicLocationSchema),
   aircraft: z.array(AircraftTypeSchema),
   vehicles: z.array(VehicleTypeSchema),
   squadrons: z.array(SquadronDefSchema),

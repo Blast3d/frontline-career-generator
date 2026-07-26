@@ -2,9 +2,9 @@
 
 A fan-made **dynamic career and mission generator** for *IL-2 Sturmovik: Great Battles*, in the spirit of the community career tools that shaped the genre — but an entirely independent, original work. You plan a sortie in a WWII operations-room interface, the app writes a real `.Mission` file into your game, you fly it, and then you bring the combat log back for a debrief. Pilots gain victories and fatigue, aircraft get repaired or written off, replacements flow in from the depot, the front line moves, and history happens around you.
 
-**The default campaign puts you in a USAAF fighter group** — P-47 Thunderbolts at Y-29 Asch on the eve of the Battle of the Bulge, flying through the Ardennes fighting and Operation Bodenplatte, with the real wartime rank ladder (Flight Officer up through Colonel) and decorations (Air Medal, DFC, Silver Star, DSC, Medal of Honor). A VVS/Luftwaffe Stalingrad theater is included as well; the Luftwaffe is flyable on both fronts.
+**The default campaign puts you in a USAAF Mustang outfit** — P-51D-15s with the 352nd Fighter Group detachment at Y-29 Asch on the eve of the Battle of the Bulge, flying through the Ardennes fighting and Operation Bodenplatte, with the real wartime rank ladder (Flight Officer up through Colonel) and decorations (Air Medal, DFC, Silver Star, DSC, Medal of Honor). A VVS/Luftwaffe Stalingrad theater is included as well; the Luftwaffe is flyable on both fronts.
 
-> **Not affiliated** with 1C Game Studios or 777 Studios. Independent of Pat Wilson's Campaign Generator (PWCG) — no code, assets, data files, or UI from PWCG or from the game are included. The sample dataset was written from public historical knowledge and rough map estimates, and is fully editable.
+> **Not affiliated** with 1C Game Studios or 777 Studios. The application code and UI are independent original work. Selected map coordinates are cross-checked against public community reference data; no game assets, packaged missions, or third-party application code are included.
 
 ---
 
@@ -71,11 +71,15 @@ npm test
 
 Covers the deterministic RNG, startup.cfg editing, dataset validation, mission selection and export format, the combat-log parser and claim adjudication, and the turn simulation.
 
+## Coordinate references
+
+Rhineland map bounds, runway starts and dated front lines were cross-checked against the public [PWCG campaign data](https://github.com/PWCGDeveloper/PWCGCampaign). Terrain elevations and a curated set of mission-editor objective points were cross-checked against the [Easy Mission Generator](https://sites.google.com/view/il2-great-battles-emg/home) Rhineland template. The repository stores selected numeric reference points and original composition rules, not either tool's source code or mission templates.
+
 ## Known limitations (honest list)
 
-- **Approximate geography.** Airfield positions, town markers and front lines in the sample pack are period-plausible estimates for planning, not survey data. Edit them in the dataset if precision matters to you.
+- **Geography coverage varies by theater.** Rhineland runway starts, towns, front lines and curated objectives use editor-validated coordinates. Stalingrad runway starts are validated, while some town/front markers and procedural objectives still need the same reference pass.
 - **Cloud presets and payload IDs** are best-effort guesses that the game generally tolerates, but a game update or a specific plane may need a tweak — both are plain fields in `aircraft.json` / `weather.json`.
-- **Sample content covers two theaters**: Rhineland Dec 1944 – Feb 1945 (USAAF vs Luftwaffe — the default) and Stalingrad Nov 1942 – Jan 1943 (VVS vs Luftwaffe). Other maps/eras need dataset additions (the schema supports them). The US theater uses Battle of Bodenplatte aircraft, plus the P-51B-5 from Battle of Normandy (flown by the 354th FG, re-equipping to D-15s in February) — untick BOBP/BON in Settings for content you don't own and the exporter will steer you to squadrons you can fly.
+- **Sample content covers two theaters**: Rhineland Dec 1944 – Feb 1945 (USAAF vs Luftwaffe — the default Mustang campaign) and Stalingrad Nov 1942 – Jan 1943 (VVS vs Luftwaffe). Other maps/eras need dataset additions (the schema supports them). The US theater uses Battle of Bodenplatte aircraft, plus the P-51B-5 from Battle of Normandy (flown by the 354th FG, re-equipping to D-15s in February) — untick BOBP/BON in Settings for content you don't own and the exporter will steer you to squadrons you can fly.
 - **Air start is the default** and most reliable; runway starts work but taxiing AI is the game's own.
 - The AI in your flight is the game's AI; the app sets skill levels and routes but can't puppet them.
 - Log matching relies on the game's `mission_text_log`; if you fly other missions between export and debrief, use the match badge to pick the right set.

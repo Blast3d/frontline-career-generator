@@ -1,0 +1,100 @@
+import type { CampaignPrefs } from "../campaign/create.js";
+
+const LENGTH_FACTORS: Record<CampaignPrefs["lengthPreset"], number> = {
+  short: 0.55,
+  medium: 0.8,
+  realistic: 1
+};
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+export function missionLengthFactor(preset: CampaignPrefs["lengthPreset"]): number {
+  return LENGTH_FACTORS[preset] ?? LENGTH_FACTORS.medium;
+}
+
+export function objectiveResponseChance(enemyDensity: number, targetDepthKm: number): number {
+  const depthBonus = Math.min(0.2, Math.max(0, targetDepthKm) / 100);
+  return clamp01(0.25 + clamp01(enemyDensity) * 0.55 + depthBonus);
+}
+
+export function ambientEnemyPatrolChance(enemyDensity: number): number {
+  return clamp01(0.25 + clamp01(enemyDensity) * 0.35);
+}
+
+export function friendlyPatrolCount(activityDensity: number): number {
+  const density = clamp01(activityDensity);
+  if (density >= 0.75) return 3;
+  if (density <= 0.2) return 1;
+  return 2;
+}
+
+export function ambientConvoyCount(enemyDensity: number): number {
+  return Math.max(1, Math.min(3, 1 + Math.round(clamp01(enemyDensity) * 2)));
+}
+
+export function frontBattleCount(aaaDensity: number): number {
+  return clamp01(aaaDensity) >= 0.75 ? 3 : 2;
+}
+
+export function frontSmokeColumnCount(aaaDensity: number): number {
+  return Math.max(5, Math.min(8, frontBattleCount(aaaDensity) + 4));
+}
+
+export function objectiveAaaCount(aaaDensity: number, hasGroundComposition: boolean): number {
+  return Math.round(clamp01(aaaDensity) * (hasGroundComposition ? 5 : 2.6));
+}
+
+export function homeAirfieldStaticTarget(airfieldDensity: number): number {
+  return 6 + Math.round(clamp01(airfieldDensity) * 6);
+}
+
+export function operationalAirfieldStaticTarget(airfieldDensity: number): number {
+  return 3 + Math.round(clamp01(airfieldDensity) * 6);
+}
+
+export function enemyPilotSkill(
+  squadronQuality: number,
+  enemySkillPreference: number,
+  randomOffset = 0
+): number {
+  return Math.max(
+    0.2,
+    Math.min(1, clamp01(squadronQuality) * 0.6 + clamp01(enemySkillPreference) * 0.5 + randomOffset)
+  );
+}
+
+export interface MissionPreferencePreview {
+  lengthFactor: number;
+  objectiveResponseMin: number;
+  objectiveResponseMax: number;
+  ambientEnemyPatrolChance: number;
+  friendlyPatrolCount: number;
+  convoyCount: number;
+  frontBattleCount: number;
+  frontSmokeColumnCount: number;
+  objectiveAaaCount: number;
+  homeAirfieldStaticTarget: number;
+  operationalAirfieldStaticTarget: number;
+  typicalEnemySkillMin: number;
+  typicalEnemySkillMax: number;
+}
+
+export function missionPreferencePreview(prefs: CampaignPrefs): MissionPreferencePreview {
+  return {
+    lengthFactor: missionLengthFactor(prefs.lengthPreset),
+    objectiveResponseMin: objectiveResponseChance(prefs.enemyDensity, 0),
+    objectiveResponseMax: objectiveResponseChance(prefs.enemyDensity, 20),
+    ambientEnemyPatrolChance: ambientEnemyPatrolChance(prefs.enemyDensity),
+    friendlyPatrolCount: friendlyPatrolCount(prefs.enemyDensity),
+    convoyCount: ambientConvoyCount(prefs.enemyDensity),
+    frontBattleCount: frontBattleCount(prefs.aaaDensity),
+    frontSmokeColumnCount: frontSmokeColumnCount(prefs.aaaDensity),
+    objectiveAaaCount: objectiveAaaCount(prefs.aaaDensity, true),
+    homeAirfieldStaticTarget: homeAirfieldStaticTarget(prefs.airfieldDensity),
+    operationalAirfieldStaticTarget: operationalAirfieldStaticTarget(prefs.airfieldDensity),
+    typicalEnemySkillMin: enemyPilotSkill(0.5, prefs.enemySkill, -0.1),
+    typicalEnemySkillMax: enemyPilotSkill(0.5, prefs.enemySkill, 0.1)
+  };
+}

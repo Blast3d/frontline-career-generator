@@ -25,6 +25,13 @@ describe("sample dataset", () => {
     }
   });
 
+  it("classifies aircraft footprints for prepared parking", () => {
+    expect(ds.aircraft.every((type) => ["small", "medium", "large"].includes(type.parkingSize))).toBe(true);
+    expect(world.aircraftType("p51d15").parkingSize).toBe("small");
+    expect(world.aircraftType("p47d28").parkingSize).toBe("medium");
+    expect(world.aircraftType("he111h6").parkingSize).toBe("large");
+  });
+
   it("each service has ranks and a name pool", () => {
     const services = [...new Set(ds.squadrons.map((s) => s.service))];
     expect(services).toContain("usaaf");

@@ -2,6 +2,7 @@ import { Db } from "../db/database.js";
 import { World } from "../data/loader.js";
 import { Rng, hashSeed } from "../util/rng.js";
 import { newId } from "../util/id.js";
+import { defaultUnitSystemForService, type UnitSystem } from "../util/units.js";
 import type { SquadronDef } from "../data/types.js";
 
 export interface CreateCampaignInput {
@@ -16,24 +17,35 @@ export interface CreateCampaignInput {
 }
 
 export interface CampaignPrefs {
+  unitSystem: UnitSystem;
   lengthPreset: "short" | "medium" | "realistic";
   enemyDensity: number;   // 0..1
   aaaDensity: number;     // 0..1
   enemySkill: number;     // 0..1 bias
+  airfieldDensity: number; // 0..1 static aircraft and support detail
   airStart: boolean;
   daysPerTurn: number;
   autoResave: boolean;
 }
 
 export const DEFAULT_PREFS: CampaignPrefs = {
+  unitSystem: "metric",
   lengthPreset: "medium",
   enemyDensity: 0.5,
   aaaDensity: 0.5,
   enemySkill: 0.5,
+  airfieldDensity: 0.75,
   airStart: true,
   daysPerTurn: 1,
-  autoResave: false
+  autoResave: true
 };
+
+export function defaultCampaignPrefs(service: string): CampaignPrefs {
+  return {
+    ...DEFAULT_PREFS,
+    unitSystem: defaultUnitSystemForService(service)
+  };
+}
 
 const MARKS_ALLIED = "0123456789".split("");
 const MARKS_AXIS = "ABCDEFGHKLMNPRSTUVWX".split("");
@@ -97,13 +109,14 @@ export function createCampaign(db: Db, world: World, input: CreateCampaignInput)
   const id = newId("cmp");
   const rng = new Rng(hashSeed(seed, "create"));
   const playerSq = world.squadron(input.squadronId);
+  const prefs = defaultCampaignPrefs(playerSq.service);
 
   db.transaction(() => {
     db.run(
       `INSERT INTO campaigns (id, name, dataset, map_id, seed, start_date, current_date, turn, mode, prefs_json, created_at)
        VALUES (?,?,?,?,?,?,?,0,?,?,?)`,
       [id, input.name, input.datasetId, input.mapId, seed, input.startDate, input.startDate,
-        input.mode ?? "single", JSON.stringify(DEFAULT_PREFS), new Date().toISOString()]
+        input.mode ?? "single", JSON.stringify(prefs), new Date().toISOString()]
     );
 
     for (const sq of world.squadronsOnMap(input.mapId)) {
