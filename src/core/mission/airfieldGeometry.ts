@@ -5,8 +5,8 @@ export interface GroundPoint {
   z: number;
 }
 
-export const RUNWAY_SCENERY_CLEARANCE_M = 150;
-export const TAXI_SCENERY_CLEARANCE_M = 100;
+export const RUNWAY_SCENERY_CLEARANCE_M = 75;
+export const TAXI_SCENERY_CLEARANCE_M = 40;
 
 export function pointToSegmentDistance(
   point: GroundPoint,

@@ -114,7 +114,7 @@ export function SettingsTab() {
                   <option value="realistic">Realistic — full-range taskings</option>
                 </select>
               </label>
-              <label className="f"><span>Enemy air activity — {pct(prefs.enemyDensity)}</span>
+              <label className="f"><span>Air activity and assets — {pct(prefs.enemyDensity)}</span>
                 <input type="range" min={0} max={1} step={0.05} value={prefs.enemyDensity} onChange={s("enemyDensity")} />
               </label>
               <label className="f"><span>Flak density — {pct(prefs.aaaDensity)}</span>
@@ -133,12 +133,14 @@ export function SettingsTab() {
                     <span>{Math.round(preview.lengthFactor * 100)}% of historical template range</span>
                     <span className="k">Objective air response</span>
                     <span>{pct(preview.objectiveResponseMin)}-{pct(preview.objectiveResponseMax)}</span>
-                    <span className="k">Independent enemy patrol</span>
-                    <span>{pct(preview.ambientEnemyPatrolChance)}</span>
+                    <span className="k">Enemy patrol package</span>
+                    <span>{pct(preview.ambientEnemyPatrolChance)} chance, up to {preview.friendlyPatrolCount} x {preview.fighterAircraftPerGroup}</span>
                     <span className="k">Escorted home-field raid</span>
                     <span>{pct(preview.homeAirfieldRaidChance)}</span>
                     <span className="k">Friendly AO patrols</span>
-                    <span>{preview.friendlyPatrolCount}</span>
+                    <span>{preview.friendlyPatrolCount} x {preview.fighterAircraftPerGroup}</span>
+                    <span className="k">Bomber formation</span>
+                    <span>up to {preview.maximumBomberFormation} aircraft</span>
                     <span className="k">Moving road convoys</span>
                     <span>{preview.convoyCount}</span>
                     <span className="k">Front battle pockets</span>

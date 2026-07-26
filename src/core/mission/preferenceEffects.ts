@@ -20,18 +20,38 @@ export function objectiveResponseChance(enemyDensity: number, targetDepthKm: num
 }
 
 export function ambientEnemyPatrolChance(enemyDensity: number): number {
-  return clamp01(0.25 + clamp01(enemyDensity) * 0.35);
+  return clamp01(0.35 + clamp01(enemyDensity) * 0.65);
 }
 
 export function homeAirfieldRaidChance(enemyDensity: number): number {
   return 0.05 + clamp01(enemyDensity) * 0.1;
 }
 
-export function friendlyPatrolCount(activityDensity: number): number {
+export interface FighterPatrolPackage {
+  groups: number;
+  aircraftPerGroup: 2 | 4 | 6 | 8;
+}
+
+export function fighterPatrolPackage(activityDensity: number): FighterPatrolPackage {
   const density = clamp01(activityDensity);
-  if (density >= 0.75) return 3;
-  if (density <= 0.2) return 1;
+  if (density >= 0.95) return { groups: 4, aircraftPerGroup: 8 };
+  if (density >= 0.8) return { groups: 4, aircraftPerGroup: 6 };
+  if (density >= 0.55) return { groups: 4, aircraftPerGroup: 4 };
+  if (density >= 0.25) return { groups: 3, aircraftPerGroup: 2 };
+  return { groups: 1, aircraftPerGroup: 2 };
+}
+
+export function bomberFormationSize(activityDensity: number): 2 | 4 | 6 | 8 | 10 {
+  const density = clamp01(activityDensity);
+  if (density >= 0.8) return 10;
+  if (density >= 0.6) return 8;
+  if (density >= 0.4) return 6;
+  if (density >= 0.2) return 4;
   return 2;
+}
+
+export function friendlyPatrolCount(activityDensity: number): number {
+  return fighterPatrolPackage(activityDensity).groups;
 }
 
 export function ambientConvoyCount(enemyDensity: number): number {
@@ -76,6 +96,8 @@ export interface MissionPreferencePreview {
   ambientEnemyPatrolChance: number;
   homeAirfieldRaidChance: number;
   friendlyPatrolCount: number;
+  fighterAircraftPerGroup: number;
+  maximumBomberFormation: number;
   convoyCount: number;
   frontBattleCount: number;
   frontSmokeColumnCount: number;
@@ -87,13 +109,16 @@ export interface MissionPreferencePreview {
 }
 
 export function missionPreferencePreview(prefs: CampaignPrefs): MissionPreferencePreview {
+  const patrolPackage = fighterPatrolPackage(prefs.enemyDensity);
   return {
     lengthFactor: missionLengthFactor(prefs.lengthPreset),
     objectiveResponseMin: objectiveResponseChance(prefs.enemyDensity, 0),
     objectiveResponseMax: objectiveResponseChance(prefs.enemyDensity, 20),
     ambientEnemyPatrolChance: ambientEnemyPatrolChance(prefs.enemyDensity),
     homeAirfieldRaidChance: homeAirfieldRaidChance(prefs.enemyDensity),
-    friendlyPatrolCount: friendlyPatrolCount(prefs.enemyDensity),
+    friendlyPatrolCount: patrolPackage.groups,
+    fighterAircraftPerGroup: patrolPackage.aircraftPerGroup,
+    maximumBomberFormation: bomberFormationSize(prefs.enemyDensity),
     convoyCount: ambientConvoyCount(prefs.enemyDensity),
     frontBattleCount: frontBattleCount(prefs.aaaDensity),
     frontSmokeColumnCount: frontSmokeColumnCount(prefs.aaaDensity),

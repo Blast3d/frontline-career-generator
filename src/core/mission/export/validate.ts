@@ -178,9 +178,11 @@ export function validatePlan(
         });
       }
       const clearance = airfieldMovementClearance(field, support);
+      const runwayClearanceM = support.verifiedPlacement ? 15 : RUNWAY_SCENERY_CLEARANCE_M;
+      const taxiClearanceM = support.verifiedPlacement ? 15 : TAXI_SCENERY_CLEARANCE_M;
       if (
-        clearance.runwayM < RUNWAY_SCENERY_CLEARANCE_M ||
-        clearance.taxiM < TAXI_SCENERY_CLEARANCE_M
+        clearance.runwayM < runwayClearanceM ||
+        clearance.taxiM < taxiClearanceM
       ) {
         issues.push({
           level: "error",

@@ -19,6 +19,9 @@ export type AirfieldSupportKind =
   | "fuel"
   | "ammunition"
   | "operations"
+  | "supply"
+  | "personnel"
+  | "dispersal"
   | "staff_vehicle"
   | "windsock"
   | "searchlight";
@@ -57,6 +60,8 @@ export interface AirfieldSupportPlan {
   z: number;
   heading: number;
   asset: AirfieldSupportAsset;
+  /** Position copied from a verified shipped airfield composition. */
+  verifiedPlacement?: boolean;
 }
 
 export interface AirfieldDamageEffectPlan {
@@ -83,6 +88,8 @@ export interface AirfieldPopulationPlan {
   support: AirfieldSupportPlan[];
   damageEffects: AirfieldDamageEffectPlan[];
   approachAaaPairs: number;
+  routeDistanceM: number;
+  fullDetail: boolean;
 }
 
 export interface BuildAirfieldPopulationOptions {
@@ -94,6 +101,7 @@ export interface BuildAirfieldPopulationOptions {
   landingFieldId: string;
   targetAirfieldId?: string;
   frontLine: GroundPoint[];
+  missionRoute: GroundPoint[];
   airfieldDensity: number;
   aaaDensity: number;
   campaignSeed: number;
@@ -165,10 +173,26 @@ export const AIRFIELD_PLANE_HOTSPOTS: Record<string, RelativeParkingSlot[]> = {
 const VERIFIED_AIRFIELD_BLOCKS = new Set([
   ...Object.keys(AIRFIELD_PLANE_HOTSPOTS),
   "arf_hangars_3",
+  "arf_hangararc",
   "arf_tower_2",
+  "arf_tower",
+  "arf_eu_controltower",
+  "arf_gsm_1",
   "arf_gsm_2",
   "arf_ammo_2",
+  "arf_ammo_3",
+  "arf_ammo_4",
   "arf_dugouts_2",
+  "arf_sklad",
+  "arf_saray",
+  "arf_barak",
+  "arf_eu_barrackblack",
+  "arf_eu_barrackblack4",
+  "arf_eu_barrackwhite",
+  "arf_eu_barrackwhite4",
+  "arf_nets_1_4",
+  "arf_nets_2_5",
+  "arf_nets_3_3",
   "static_gaz-m",
   "static_zis_fuel",
   "static_opel",
@@ -207,7 +231,13 @@ const APRON_SLOTS: Array<{
   { forwardM: -180, rightM: -85, headingDelta: 2, maxSize: "large" },
   { forwardM: -180, rightM: 85, headingDelta: -2, maxSize: "large" },
   { forwardM: -265, rightM: -105, headingDelta: 1, maxSize: "large" },
-  { forwardM: -265, rightM: 105, headingDelta: -1, maxSize: "large" }
+  { forwardM: -265, rightM: 105, headingDelta: -1, maxSize: "large" },
+  { forwardM: -355, rightM: -130, headingDelta: 2, maxSize: "large" },
+  { forwardM: -355, rightM: 130, headingDelta: -2, maxSize: "large" },
+  { forwardM: -450, rightM: -160, headingDelta: 2, maxSize: "large" },
+  { forwardM: -450, rightM: 160, headingDelta: -2, maxSize: "large" },
+  { forwardM: -550, rightM: -190, headingDelta: 3, maxSize: "large" },
+  { forwardM: -550, rightM: 190, headingDelta: -3, maxSize: "large" }
 ];
 
 const SIZE_RANK: Record<ParkingSize, number> = { small: 0, medium: 1, large: 2 };
@@ -263,7 +293,7 @@ export class PreparedParkingManager {
 export function buildPreparedParkingSlots(field: Airfield): PreparedParkingSlot[] {
   const slots: PreparedParkingSlot[] = [];
   const addSlot = (slot: PreparedParkingSlot) => {
-    if (!clearsAirfieldMovement(field, slot, 180, 120)) return;
+    if (!clearsAirfieldMovement(field, slot, 90, 50)) return;
     const radius = SIZE_RADIUS_M[slot.maxSize];
     if (slots.some((other) => {
       const spacing = radius + SIZE_RADIUS_M[other.maxSize];
@@ -350,22 +380,29 @@ export function airfieldStaticBudget(
   slotCount: number
 ): number {
   const ranges: Record<AirfieldRole, [number, number]> = {
-    home: [6, 12],
-    destination: [5, 10],
-    operational: [3, 9],
-    satellite: [1, 4],
-    target: [4, 10]
+    home: [10, 16],
+    destination: [9, 15],
+    operational: [6, 13],
+    satellite: [3, 8],
+    target: [9, 15]
   };
   const [minimum, maximum] = ranges[role];
   const sizeBonus = Math.min(2, Math.floor(basedAircraft / 18));
   let budget = Math.min(maximum, minimum + Math.round(clamp01(density) * (maximum - minimum)) + sizeBonus);
   const stateFactor: Record<AirfieldOperationalState, number> = {
     active: 1,
-    damaged: 0.7,
-    recently_attacked: 0.6,
-    relocating: 0.5
+    damaged: 0.8,
+    recently_attacked: 0.7,
+    relocating: 0.65
   };
-  budget = Math.max(role === "satellite" ? 1 : 2, Math.round(budget * stateFactor[state]));
+  const minimumAfterState: Record<AirfieldRole, number> = {
+    home: 10,
+    destination: 8,
+    operational: 5,
+    satellite: 3,
+    target: 8
+  };
+  budget = Math.max(minimumAfterState[role], Math.round(budget * stateFactor[state]));
   return Math.min(slotCount, budget);
 }
 
@@ -392,7 +429,7 @@ export function buildApproachDefenseSites(
     if (pair.some((site) =>
       site.x < 500 || site.x > mapSize.x - 500 ||
       site.z < 500 || site.z > mapSize.z - 500 ||
-      !clearsAirfieldMovement(field, site, 180, 120)
+      !clearsAirfieldMovement(field, site, 90, 50)
     )) continue;
     sites.push(...pair);
   }
@@ -417,7 +454,7 @@ function findClearSupportPosition(
         forwardM + forwardShift,
         rightM + lateralShift
       );
-      if (!clearsAirfieldMovement(field, candidate, 180, 120)) continue;
+      if (!clearsAirfieldMovement(field, candidate)) continue;
       if (occupied.some((point) => Math.hypot(point.x - candidate.x, point.z - candidate.z) < minimumSpacingM)) {
         continue;
       }
@@ -430,12 +467,16 @@ function findClearSupportPosition(
 function serviceAssets(service: string): {
   staffBase: string;
   fuelTruckBase: string;
+  barracksBase: string;
+  alternateBarracksBase: string;
   searchlight: Extract<AirfieldSupportAsset, { type: "vehicle" }>;
 } {
   if (service === "vvs") {
     return {
       staffBase: "static_gaz-m",
       fuelTruckBase: "static_zis_fuel",
+      barracksBase: "arf_barak",
+      alternateBarracksBase: "arf_eu_barrackblack",
       searchlight: {
         type: "vehicle",
         model: "graphics\\artillery\\searchlightsu\\searchlightsu.mgm",
@@ -447,6 +488,8 @@ function serviceAssets(service: string): {
     return {
       staffBase: "static_opel",
       fuelTruckBase: "static_opel_fuel",
+      barracksBase: "arf_eu_barrackblack",
+      alternateBarracksBase: "arf_eu_barrackblack4",
       searchlight: {
         type: "vehicle",
         model: "graphics\\artillery\\searchlightger\\searchlightger.mgm",
@@ -458,6 +501,8 @@ function serviceAssets(service: string): {
     return {
       staffBase: "static_gmc-cckw",
       fuelTruckBase: "static_gmc-cckw-fuel",
+      barracksBase: "arf_eu_barrackwhite",
+      alternateBarracksBase: "arf_eu_barrackwhite4",
       searchlight: {
         type: "vehicle",
         model: "graphics\\artillery\\searchlightuk\\searchlightuk.mgm",
@@ -468,6 +513,8 @@ function serviceAssets(service: string): {
   return {
     staffBase: "static_gmc-cckw",
     fuelTruckBase: "static_gmc-cckw-fuel",
+    barracksBase: "arf_eu_barrackwhite",
+    alternateBarracksBase: "arf_eu_barrackwhite4",
     searchlight: {
       type: "vehicle",
       model: "graphics\\artillery\\searchlightus\\searchlightus.mgm",
@@ -483,6 +530,7 @@ function buildSupport(
   service: string,
   basedSquadronCount: number,
   density: number,
+  fullDetail: boolean,
   timeHHMM: string,
   slots: PreparedParkingSlot[]
 ): AirfieldSupportPlan[] {
@@ -491,6 +539,8 @@ function buildSupport(
   const support: AirfieldSupportPlan[] = [];
   const assets = serviceAssets(service);
   const fallbackHangar = field.mapId === "stalingrad" ? "arf_hangars_3" : "arf_eu_lufthangar";
+  const secondaryHangar = field.mapId === "stalingrad" ? "arf_hangars_3" : "arf_hangarbox";
+  const tertiaryHangar = field.mapId === "stalingrad" ? "arf_hangars_3" : "arf_hangararc";
   const hour = Number(timeHHMM.slice(0, 2));
   const lowLight = hour < 8 || hour >= 18;
 
@@ -505,7 +555,8 @@ function buildSupport(
       kind,
       label,
       ...position,
-      asset: { type: "block", base, durability }
+      asset: { type: "block", base, durability },
+      verifiedPlacement: true
     });
     occupied.push(position);
   };
@@ -520,11 +571,21 @@ function buildSupport(
     );
   }
   for (const anchor of field.sceneryAnchors ?? []) {
-    const kind = anchor.name.includes("tower")
+    const kind = anchor.base.includes("tower")
       ? "control_tower"
-      : anchor.name.includes("hangar")
+      : anchor.base.includes("hangar")
         ? "maintenance"
-        : "operations";
+        : anchor.base.includes("ammo")
+          ? "ammunition"
+          : anchor.base.includes("gsm")
+            ? "fuel"
+            : anchor.base.includes("barrack") || anchor.base.includes("barak")
+              ? "personnel"
+              : anchor.base.includes("nets")
+                ? "dispersal"
+                : anchor.base.includes("sklad") || anchor.base.includes("saray")
+                  ? "supply"
+                  : "operations";
     addExact(kind, anchor.name, anchor.base, anchor, anchor.durability);
   }
 
@@ -559,6 +620,26 @@ function buildSupport(
       include: basedSquadronCount > 0 || role === "home" || role === "target"
     },
     {
+      kind: "maintenance",
+      label: "maintenance hangar 2",
+      forwardM: -430,
+      rightM: -230,
+      headingDelta: 180,
+      asset: { type: "block", base: secondaryHangar, durability: 20_000 },
+      minimumSpacingM: 160,
+      include: fullDetail && density >= 0.3
+    },
+    {
+      kind: "maintenance",
+      label: "maintenance hangar 3",
+      forwardM: -520,
+      rightM: 260,
+      headingDelta: 180,
+      asset: { type: "block", base: tertiaryHangar, durability: 20_000 },
+      minimumSpacingM: 160,
+      include: fullDetail && density >= 0.7 && role !== "satellite"
+    },
+    {
       kind: "fuel",
       label: "fuel stores",
       forwardM: -55,
@@ -570,13 +651,23 @@ function buildSupport(
     },
     {
       kind: "fuel",
+      label: "reserve fuel stores",
+      forwardM: -260,
+      rightM: 350,
+      headingDelta: 90,
+      asset: { type: "block", base: "arf_gsm_1", durability: 10_000 },
+      minimumSpacingM: 140,
+      include: fullDetail && density >= 0.45
+    },
+    {
+      kind: "fuel",
       label: "fuel truck",
       forwardM: 45,
       rightM: 245,
       headingDelta: 90,
       asset: { type: "block", base: assets.fuelTruckBase, durability: 1_000 },
       minimumSpacingM: 75,
-      include: basedSquadronCount > 0 || role === "home" || role === "destination"
+      include: fullDetail || basedSquadronCount > 0 || role === "home" || role === "destination"
     },
     {
       kind: "ammunition",
@@ -586,7 +677,27 @@ function buildSupport(
       headingDelta: 90,
       asset: { type: "block", base: "arf_ammo_2", durability: 5_000 },
       minimumSpacingM: 140,
-      include: role !== "satellite" || density >= 0.8
+      include: fullDetail || role !== "satellite" || density >= 0.8
+    },
+    {
+      kind: "ammunition",
+      label: "ammunition revetments",
+      forwardM: -360,
+      rightM: 470,
+      headingDelta: 90,
+      asset: { type: "block", base: "arf_ammo_3", durability: 5_000 },
+      minimumSpacingM: 140,
+      include: fullDetail && density >= 0.25
+    },
+    {
+      kind: "ammunition",
+      label: "ammunition boxes",
+      forwardM: -560,
+      rightM: 470,
+      headingDelta: 90,
+      asset: { type: "block", base: "arf_ammo_4", durability: 5_000 },
+      minimumSpacingM: 140,
+      include: fullDetail && density >= 0.55
     },
     {
       kind: "operations",
@@ -596,7 +707,57 @@ function buildSupport(
       headingDelta: 0,
       asset: { type: "block", base: "arf_dugouts_2", durability: 3_000 },
       minimumSpacingM: 120,
-      include: role === "home" || role === "destination" || state === "relocating"
+      include: fullDetail || role === "home" || role === "destination" || state === "relocating"
+    },
+    {
+      kind: "supply",
+      label: "supply depot",
+      forwardM: -350,
+      rightM: -430,
+      headingDelta: 180,
+      asset: { type: "block", base: "arf_sklad", durability: 8_000 },
+      minimumSpacingM: 130,
+      include: fullDetail && density >= 0.2
+    },
+    {
+      kind: "supply",
+      label: "maintenance workshop",
+      forwardM: -550,
+      rightM: -320,
+      headingDelta: 180,
+      asset: { type: "block", base: "arf_saray", durability: 8_000 },
+      minimumSpacingM: 130,
+      include: fullDetail && density >= 0.45
+    },
+    {
+      kind: "personnel",
+      label: "crew barracks 1",
+      forwardM: -700,
+      rightM: -180,
+      headingDelta: 180,
+      asset: { type: "block", base: assets.barracksBase, durability: 8_000 },
+      minimumSpacingM: 130,
+      include: fullDetail && density >= 0.25
+    },
+    {
+      kind: "personnel",
+      label: "crew barracks 2",
+      forwardM: -720,
+      rightM: 140,
+      headingDelta: 180,
+      asset: { type: "block", base: assets.alternateBarracksBase, durability: 8_000 },
+      minimumSpacingM: 130,
+      include: fullDetail && density >= 0.55
+    },
+    {
+      kind: "dispersal",
+      label: "camouflaged dispersal",
+      forwardM: 320,
+      rightM: 420,
+      headingDelta: 90,
+      asset: { type: "block", base: "arf_nets_3_3", durability: 2_000 },
+      minimumSpacingM: 120,
+      include: fullDetail && density >= 0.6
     },
     {
       kind: "staff_vehicle",
@@ -607,6 +768,36 @@ function buildSupport(
       asset: { type: "block", base: assets.staffBase, durability: 1_000 },
       minimumSpacingM: 75,
       include: true
+    },
+    {
+      kind: "staff_vehicle",
+      label: "supply truck",
+      forwardM: -300,
+      rightM: -360,
+      headingDelta: 90,
+      asset: { type: "block", base: assets.staffBase, durability: 1_000 },
+      minimumSpacingM: 75,
+      include: fullDetail && density >= 0.2
+    },
+    {
+      kind: "staff_vehicle",
+      label: "maintenance truck",
+      forwardM: -470,
+      rightM: -240,
+      headingDelta: 90,
+      asset: { type: "block", base: assets.staffBase, durability: 1_000 },
+      minimumSpacingM: 75,
+      include: fullDetail && density >= 0.4
+    },
+    {
+      kind: "staff_vehicle",
+      label: "ammunition truck",
+      forwardM: -460,
+      rightM: 390,
+      headingDelta: 90,
+      asset: { type: "block", base: assets.staffBase, durability: 1_000 },
+      minimumSpacingM: 75,
+      include: fullDetail && density >= 0.6
     },
     {
       kind: "windsock",
@@ -634,11 +825,15 @@ function buildSupport(
     }
   ];
 
-  const generatedLimit = role === "home"
-    ? 5 + Math.round(clamp01(density) * 5)
+  const generatedLimit = fullDetail
+    ? role === "home" || role === "destination" || role === "target"
+      ? 18 + Math.round(clamp01(density) * 6)
+      : role === "satellite"
+        ? 12 + Math.round(clamp01(density) * 5)
+        : 16 + Math.round(clamp01(density) * 6)
     : role === "satellite"
       ? 3 + Math.round(clamp01(density) * 2)
-      : 4 + Math.round(clamp01(density) * 5);
+      : 5 + Math.round(clamp01(density) * 4);
   let generatedCount = 0;
   for (const item of generated) {
     if (!item.include || generatedCount >= generatedLimit) continue;
@@ -712,12 +907,13 @@ function roleForField(
   homeFieldId: string,
   landingFieldId: string,
   targetAirfieldId: string | undefined,
-  basedSquadrons: SquadronDef[]
+  basedSquadrons: SquadronDef[],
+  routeDistanceM: number
 ): AirfieldRole {
   if (field.id === homeFieldId) return "home";
   if (field.id === landingFieldId) return "destination";
   if (field.id === targetAirfieldId) return "target";
-  return basedSquadrons.length ? "operational" : "satellite";
+  return basedSquadrons.length || routeDistanceM <= 40_000 ? "operational" : "satellite";
 }
 
 function typeAvailable(type: AircraftType, date: string): boolean {
@@ -739,13 +935,28 @@ export function buildAirfieldPopulations(
     const basedSquadrons = activeSquadrons.filter((squadron) =>
       world.squadronAirfield(squadron, options.date).id === field.id
     );
+    const routeDistanceM = options.missionRoute.length > 1
+      ? distToPolyline(field, options.missionRoute).d
+      : Number.POSITIVE_INFINITY;
     const role = roleForField(
       field,
       options.homeFieldId,
       options.landingFieldId,
       options.targetAirfieldId,
-      basedSquadrons
+      basedSquadrons,
+      routeDistanceM
     );
+    const fullDetail =
+      role === "home" ||
+      role === "destination" ||
+      role === "target" ||
+      routeDistanceM <= 40_000;
+    const effectiveAirfieldDensity = fullDetail
+      ? options.airfieldDensity
+      : options.airfieldDensity * 0.45;
+    const effectiveAaaDensity = fullDetail
+      ? options.aaaDensity
+      : options.aaaDensity * 0.45;
     const state = fieldState(
       field,
       role,
@@ -762,7 +973,7 @@ export function buildAirfieldPopulations(
     const staticBudget = airfieldStaticBudget(
       role,
       basedAircraft,
-      options.airfieldDensity,
+      effectiveAirfieldDensity,
       state,
       slots.length
     );
@@ -818,7 +1029,8 @@ export function buildAirfieldPopulations(
       state,
       service,
       basedSquadrons.length,
-      options.airfieldDensity,
+      effectiveAirfieldDensity,
+      fullDetail,
       options.timeHHMM,
       slots
     );
@@ -836,7 +1048,9 @@ export function buildAirfieldPopulations(
       staticAircraft,
       support,
       damageEffects: buildDamageEffects(field, state, slots, support),
-      approachAaaPairs: approachAaaPairBudget(role, options.aaaDensity)
+      approachAaaPairs: approachAaaPairBudget(role, effectiveAaaDensity),
+      routeDistanceM,
+      fullDetail
     };
   });
 }

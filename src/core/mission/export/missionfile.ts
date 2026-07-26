@@ -156,16 +156,39 @@ function idList(ids: number[]): string {
   return `[${ids.join(",")}]`;
 }
 
-function onKilled(targetId: number | null): string[] {
-  if (targetId === null) return [];
+function onEvents(events: Array<{ type: number; targetId: number }>): string[] {
+  if (!events.length) return [];
   return [
     "OnEvents",
     "{",
-    "  OnEvent",
-    "  {",
-    "    Type = 13;",
-    `    TarId = ${targetId};`,
-    "  }",
+    ...events.flatMap((event) => [
+      "  OnEvent",
+      "  {",
+      `    Type = ${event.type};`,
+      `    TarId = ${event.targetId};`,
+      "  }"
+    ]),
+    "}"
+  ];
+}
+
+function onKilled(targetId: number | null): string[] {
+  return targetId === null ? [] : onEvents([{ type: 13, targetId }]);
+}
+
+function onMessages(messages: Array<{ type: number; commandId: number; targetId: number }>): string[] {
+  if (!messages.length) return [];
+  return [
+    "OnMessages",
+    "{",
+    ...messages.flatMap((message) => [
+      "  OnMsg",
+      "  {",
+      `    Type = ${message.type};`,
+      `    CmdId = ${message.commandId};`,
+      `    TarId = ${message.targetId};`,
+      "  }"
+    ]),
     "}"
   ];
 }
@@ -1214,6 +1237,7 @@ export function buildMissionFile(
       );
     } else if (
       group.purpose === "enemy_fighter_sortie" ||
+      group.purpose === "enemy_scramble" ||
       group.purpose === "enemy_bomber_escort"
     ) {
       pushActivityIcon(
@@ -1448,12 +1472,21 @@ export function buildMissionFile(
     const payload = ambientType.payloads.find((candidate) => candidate.id === flight.payloadId)
       ?? ambientType.payloads[0];
     const start = flight.route[0];
-    const heading = headingFrom(start, flight.route[1]);
+    const groundField = flight.groundStart
+      ? world.airfield(flight.groundStart.airfieldId)
+      : undefined;
+    const heading = groundField?.heading ?? headingFrom(start, flight.route[1]);
     const headingRad = (heading * Math.PI) / 180;
     const flightEntities: number[] = [];
+    const usesBombEgressSequence =
+      flight.purpose === "enemy_bombing_raid" && flight.attack.mode === "ground";
+    const bingoBombsCounterIdx = usesBombEgressSequence ? ids.take() : undefined;
+    const takeoffCommandIdx = groundField ? ids.take() : undefined;
+    const firstGroundWaypointIdx = groundField ? ids.take() : undefined;
     const purposeName: Record<typeof flight.purpose, string> = {
       friendly_patrol: "Friendly patrol",
       enemy_fighter_sortie: "Independent fighter sortie",
+      enemy_scramble: "Airfield alert scramble",
       enemy_bombing_raid: "Bombing raid",
       enemy_bomber_escort: "Bomber escort"
     };
@@ -1463,8 +1496,17 @@ export function buildMissionFile(
       const entityIdx = ids.take();
       const formationLeader = flightEntities[0];
       flightEntities.push(entityIdx);
-      const offsetBack = i * 220;
-      const offsetSide = (i % 2 === 0 ? 1 : -1) * Math.ceil(i / 2) * 160;
+      const formationRow = Math.ceil(i / 2);
+      const offsetBack = groundField
+        ? formationRow * 55
+        : formationRow * (flight.purpose === "enemy_bombing_raid" ? 180 : 150);
+      const offsetSide = i === 0
+        ? 0
+        : (i % 2 === 0 ? 1 : -1) * (
+            groundField
+              ? 12
+              : formationRow * (flight.purpose === "enemy_bombing_raid" ? 220 : 180)
+          );
       const x = start.x - Math.cos(headingRad) * offsetBack - Math.sin(headingRad) * offsetSide;
       const z = start.z - Math.sin(headingRad) * offsetBack + Math.cos(headingRad) * offsetSide;
       const aiLevel = Math.max(1, Math.min(4, Math.round(1 + flight.skill * 3)));
@@ -1485,7 +1527,7 @@ export function buildMissionFile(
           ["CoopStart", 0],
           ["NumberInFormation", i],
           ["Vulnerable", 1], ["Engageable", 1], ["LimitAmmo", 1],
-          ["StartInAir", 0],
+          ["StartInAir", groundField ? 1 : 0],
           ["Callsign", 3 + (flightIndex % 6)], ["Callnum", i + 1],
           ["Time", 60],
           ["DamageReport", 50], ["DamageThreshold", 1],
@@ -1504,6 +1546,17 @@ export function buildMissionFile(
           ["XPos", x], ["YPos", start.altM], ["ZPos", z],
           ["XOri", 0], ["YOri", heading], ["ZOri", 0],
           ["Enabled", 1], ["MisObjID", planeIdx]
+        ], [
+          ...(bingoBombsCounterIdx === undefined
+            ? []
+            : onEvents([{ type: 9, targetId: bingoBombsCounterIdx }])),
+          ...(takeoffCommandIdx === undefined || firstGroundWaypointIdx === undefined || i !== 0
+            ? []
+            : onMessages([{
+                type: 6,
+                commandId: takeoffCommandIdx,
+                targetId: firstGroundWaypointIdx
+              }]))
         ])
       );
     }
@@ -1518,19 +1571,38 @@ export function buildMissionFile(
     const formationIdx = ids.take();
     const attackAreaIdx = isCoverFlight ? undefined : ids.take();
     const routeWaypoints = flight.route.slice(1);
-    const waypointIds = routeWaypoints.map(() => ids.take());
+    const waypointIds = routeWaypoints.map((_, index) =>
+      index === 0 && firstGroundWaypointIdx !== undefined
+        ? firstGroundWaypointIdx
+        : ids.take()
+    );
     const startTimerIdx = ids.take();
     const deleteIdx = ids.take();
+    const formationDelayTimerIdx = groundField ? ids.take() : undefined;
+    const proximityCheckZoneIdx =
+      flight.groundStart?.trigger === "proximity" ? ids.take() : undefined;
+    const proximityDeactivateIdx =
+      proximityCheckZoneIdx === undefined ? undefined : ids.take();
     const coverIdx = isCoverFlight ? ids.take() : undefined;
     const forceCompleteIdx = isCoverFlight ? ids.take() : undefined;
     const coverStopTimerIdx = isCoverFlight ? ids.take() : undefined;
+    const bombExitTimerIdx = usesBombEgressSequence ? ids.take() : undefined;
+    const bombTimeoutTimerIdx = usesBombEgressSequence ? ids.take() : undefined;
+    const bombAttackDeactivateIdx = usesBombEgressSequence ? ids.take() : undefined;
+    const bombTimeoutDeactivateIdx = usesBombEgressSequence ? ids.take() : undefined;
+    const bombCounterDeactivateIdx = usesBombEgressSequence ? ids.take() : undefined;
+    const bombForceCompleteIdx = usesBombEgressSequence ? ids.take() : undefined;
     const coverUntilRouteIndex = Math.max(
       2,
       Math.min(flight.route.length - 1, flight.coverUntilRouteIndex ?? flight.attack.routeIndex + 1)
     );
     const coverEgressWaypointIdx = waypointIds[coverUntilRouteIndex - 1] ?? deleteIdx;
     const attackContinuation = waypointIds[flight.attack.routeIndex] ?? deleteIdx;
-    beginTargets.push(startTimerIdx);
+    if (proximityCheckZoneIdx !== undefined) {
+      beginTargets.push(proximityCheckZoneIdx);
+    } else {
+      beginTargets.push(startTimerIdx);
+    }
     if (coverStopTimerIdx !== undefined) beginTargets.push(coverStopTimerIdx);
 
     routeWaypoints.forEach((waypoint, i) => {
@@ -1546,7 +1618,10 @@ export function buildMissionFile(
               : [deleteIdx];
       } else {
         targets = routeIndex === flight.attack.routeIndex
-          ? [attackAreaIdx!]
+          ? [
+              attackAreaIdx!,
+              ...(bombTimeoutTimerIdx === undefined ? [] : [bombTimeoutTimerIdx])
+            ]
           : i < waypointIds.length - 1
             ? [waypointIds[i + 1]]
             : [deleteIdx];
@@ -1576,16 +1651,74 @@ export function buildMissionFile(
         ["Objects", `[${flightEntities[0]}]`],
         ["XPos", start.x], ["YPos", start.altM], ["ZPos", start.z],
         ["XOri", 0], ["YOri", heading], ["ZOri", 0],
-        ["FormationType", flight.purpose === "enemy_bombing_raid" ? 2 : 1],
+        ["FormationType", 1],
         ["FormationDensity", 2]
       ])
     );
+    if (
+      groundField &&
+      flight.groundStart &&
+      takeoffCommandIdx !== undefined &&
+      formationDelayTimerIdx !== undefined
+    ) {
+      parts.push(
+        block("MCU_CMD_TakeOff", [
+          ["Index", takeoffCommandIdx],
+          ["Name", q(`${purposeName[flight.purpose]} takeoff`)],
+          ["Desc", q("")],
+          ["Targets", "[]"],
+          ["Objects", `[${flightEntities[0]}]`],
+          ["XPos", groundField.x], ["YPos", groundField.y], ["ZPos", groundField.z],
+          ["XOri", 0], ["YOri", groundField.heading], ["ZOri", 0]
+        ]),
+        block("MCU_Timer", [
+          ["Index", formationDelayTimerIdx],
+          ["Name", q(`${purposeName[flight.purpose]} formation delay`)],
+          ["Desc", q("")],
+          ["Targets", `[${formationIdx}]`],
+          ["Objects", "[]"],
+          ["XPos", groundField.x], ["YPos", groundField.y], ["ZPos", groundField.z],
+          ["XOri", 0], ["YOri", groundField.heading], ["ZOri", 0],
+          ["Time", 15],
+          ["Random", 100]
+        ])
+      );
+      if (
+        proximityCheckZoneIdx !== undefined &&
+        proximityDeactivateIdx !== undefined
+      ) {
+        const playerCoalition = sq.side === "allied" ? 1 : 2;
+        parts.push(
+          block("MCU_CheckZone", [
+            ["Index", proximityCheckZoneIdx],
+            ["Name", q(`${purposeName[flight.purpose]} proximity alert`)],
+            ["Desc", q("")],
+            ["Targets", `[${startTimerIdx}]`],
+            ["Objects", "[]"],
+            ["XPos", groundField.x], ["YPos", groundField.y], ["ZPos", groundField.z],
+            ["XOri", 0], ["YOri", groundField.heading], ["ZOri", 0],
+            ["Zone", flight.groundStart.triggerRadiusM],
+            ["Closer", 1],
+            ["Cylinder", 1]
+          ], [`PlaneCoalitions = [${playerCoalition}];`]),
+          block("MCU_Deactivate", [
+            ["Index", proximityDeactivateIdx],
+            ["Name", q(`${purposeName[flight.purpose]} alert complete`)],
+            ["Desc", q("")],
+            ["Targets", `[${proximityCheckZoneIdx}]`],
+            ["Objects", "[]"],
+            ["XPos", groundField.x], ["YPos", groundField.y], ["ZPos", groundField.z],
+            ["XOri", 0], ["YOri", groundField.heading], ["ZOri", 0]
+          ])
+        );
+      }
+    }
     if (attackAreaIdx !== undefined) {
       parts.push(block("MCU_CMD_AttackArea", [
         ["Index", attackAreaIdx],
         ["Name", q(flight.attack.mode === "ground" ? "Bomb assigned area" : "Patrol assigned airspace")],
         ["Desc", q("")],
-        ["Targets", `[${attackContinuation}]`],
+        ["Targets", usesBombEgressSequence ? "[]" : `[${attackContinuation}]`],
         ["Objects", `[${flightEntities[0]}]`],
         ["XPos", flight.attack.x],
         ["YPos", flight.attack.y ?? start.altM],
@@ -1598,6 +1731,112 @@ export function buildMissionFile(
         ["Time", flight.attack.durationSec],
         ["Priority", 1]
       ]));
+    }
+    if (
+      usesBombEgressSequence &&
+      attackAreaIdx !== undefined &&
+      bingoBombsCounterIdx !== undefined &&
+      bombExitTimerIdx !== undefined &&
+      bombTimeoutTimerIdx !== undefined &&
+      bombAttackDeactivateIdx !== undefined &&
+      bombTimeoutDeactivateIdx !== undefined &&
+      bombCounterDeactivateIdx !== undefined &&
+      bombForceCompleteIdx !== undefined
+    ) {
+      const bingoCount = Math.max(2, Math.floor(flight.count / 2) + 1);
+      parts.push(
+        block("MCU_Counter", [
+          ["Index", bingoBombsCounterIdx],
+          ["Name", q("Bomber formation bingo bombs")],
+          ["Desc", q("")],
+          ["Targets", `[${bombExitTimerIdx}]`],
+          ["Objects", "[]"],
+          ["XPos", flight.attack.x],
+          ["YPos", flight.attack.y ?? start.altM],
+          ["ZPos", flight.attack.z],
+          ["XOri", 0], ["YOri", heading], ["ZOri", 0],
+          ["Counter", bingoCount],
+          ["Dropcount", 0]
+        ]),
+        block("MCU_Timer", [
+          ["Index", bombTimeoutTimerIdx],
+          ["Name", q("Bomber attack timeout")],
+          ["Desc", q("")],
+          ["Targets", `[${bombExitTimerIdx}]`],
+          ["Objects", "[]"],
+          ["XPos", flight.attack.x],
+          ["YPos", flight.attack.y ?? start.altM],
+          ["ZPos", flight.attack.z],
+          ["XOri", 0], ["YOri", heading], ["ZOri", 0],
+          ["Time", flight.attack.durationSec],
+          ["Random", 100]
+        ]),
+        block("MCU_Timer", [
+          ["Index", bombExitTimerIdx],
+          ["Name", q("Bomber post-release egress")],
+          ["Desc", q("")],
+          ["Targets", idList([
+            bombAttackDeactivateIdx,
+            bombTimeoutDeactivateIdx,
+            bombCounterDeactivateIdx,
+            bombForceCompleteIdx,
+            attackContinuation
+          ])],
+          ["Objects", "[]"],
+          ["XPos", flight.attack.x],
+          ["YPos", flight.attack.y ?? start.altM],
+          ["ZPos", flight.attack.z],
+          ["XOri", 0], ["YOri", heading], ["ZOri", 0],
+          ["Time", 10],
+          ["Random", 100]
+        ]),
+        block("MCU_Deactivate", [
+          ["Index", bombAttackDeactivateIdx],
+          ["Name", q("Deactivate completed bomber attack")],
+          ["Desc", q("")],
+          ["Targets", `[${attackAreaIdx}]`],
+          ["Objects", "[]"],
+          ["XPos", flight.attack.x],
+          ["YPos", flight.attack.y ?? start.altM],
+          ["ZPos", flight.attack.z],
+          ["XOri", 0], ["YOri", heading], ["ZOri", 0]
+        ]),
+        block("MCU_Deactivate", [
+          ["Index", bombTimeoutDeactivateIdx],
+          ["Name", q("Deactivate bomber attack timeout")],
+          ["Desc", q("")],
+          ["Targets", `[${bombTimeoutTimerIdx}]`],
+          ["Objects", "[]"],
+          ["XPos", flight.attack.x],
+          ["YPos", flight.attack.y ?? start.altM],
+          ["ZPos", flight.attack.z],
+          ["XOri", 0], ["YOri", heading], ["ZOri", 0]
+        ]),
+        block("MCU_Deactivate", [
+          ["Index", bombCounterDeactivateIdx],
+          ["Name", q("Deactivate bomber bingo counter")],
+          ["Desc", q("")],
+          ["Targets", `[${bingoBombsCounterIdx}]`],
+          ["Objects", "[]"],
+          ["XPos", flight.attack.x],
+          ["YPos", flight.attack.y ?? start.altM],
+          ["ZPos", flight.attack.z],
+          ["XOri", 0], ["YOri", heading], ["ZOri", 0]
+        ]),
+        block("MCU_CMD_ForceComplete", [
+          ["Index", bombForceCompleteIdx],
+          ["Name", q("Bomber attack complete")],
+          ["Desc", q("")],
+          ["Targets", "[]"],
+          ["Objects", `[${flightEntities[0]}]`],
+          ["XPos", flight.attack.x],
+          ["YPos", flight.attack.y ?? start.altM],
+          ["ZPos", flight.attack.z],
+          ["XOri", 0], ["YOri", heading], ["ZOri", 0],
+          ["Priority", 2],
+          ["EmergencyOrdnanceDrop", 1]
+        ])
+      );
     }
     if (
       isCoverFlight &&
@@ -1643,12 +1882,21 @@ export function buildMissionFile(
         ])
       );
     }
+    const startTargets = groundField &&
+      takeoffCommandIdx !== undefined &&
+      formationDelayTimerIdx !== undefined
+      ? [
+          takeoffCommandIdx,
+          formationDelayTimerIdx,
+          ...(proximityDeactivateIdx === undefined ? [] : [proximityDeactivateIdx])
+        ]
+      : [formationIdx, waypointIds[0]];
     parts.push(
       block("MCU_Timer", [
         ["Index", startTimerIdx],
         ["Name", q(`${purposeName[flight.purpose]} start`)],
         ["Desc", q("")],
-        ["Targets", idList([formationIdx, waypointIds[0]])],
+        ["Targets", idList(startTargets)],
         ["Objects", "[]"],
         ["XPos", start.x], ["YPos", start.altM], ["ZPos", start.z],
         ["XOri", 0], ["YOri", heading], ["ZOri", 0],

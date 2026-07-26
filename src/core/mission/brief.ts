@@ -64,7 +64,10 @@ export function buildBriefing(world: World, plan: MissionPlan, template: Mission
   const ambientFlights = plan.ambientFlights ?? [];
   const sectorActivity: string[] = [];
   const friendlyPatrols = ambientFlights.filter((flight) => flight.purpose === "friendly_patrol");
-  const enemySorties = ambientFlights.filter((flight) => flight.purpose === "enemy_fighter_sortie");
+  const enemySorties = ambientFlights.filter((flight) =>
+    flight.purpose === "enemy_fighter_sortie" || flight.purpose === "enemy_scramble"
+  );
+  const enemyScrambles = ambientFlights.filter((flight) => flight.purpose === "enemy_scramble");
   const bombingRaids = ambientFlights.filter((flight) => flight.purpose === "enemy_bombing_raid");
   const bomberEscorts = ambientFlights.filter((flight) => flight.purpose === "enemy_bomber_escort");
   if (friendlyPatrols.length) {
@@ -74,7 +77,12 @@ export function buildBriefing(world: World, plan: MissionPlan, template: Mission
   }
   if (enemySorties.length) {
     sectorActivity.push(
-      `Independent enemy fighter sorties have been reported away from the primary objective.`
+      `${enemySorties.reduce((sum, flight) => sum + flight.count, 0)} enemy fighters in ${enemySorties.length} independent patrol groups have been reported across the sector.`
+    );
+  }
+  if (enemyScrambles.length) {
+    sectorActivity.push(
+      `${enemyScrambles.length} enemy airfield alert flight${enemyScrambles.length === 1 ? " is" : "s are"} held on runway readiness.`
     );
   }
   if (bombingRaids.length) {

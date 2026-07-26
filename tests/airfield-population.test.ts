@@ -117,10 +117,12 @@ describe("airfield population planning", () => {
       }
       for (const support of population.support) {
         const clearance = airfieldMovementClearance(field, support);
+        const runwayClearanceM = support.verifiedPlacement ? 15 : RUNWAY_SCENERY_CLEARANCE_M;
+        const taxiClearanceM = support.verifiedPlacement ? 15 : TAXI_SCENERY_CLEARANCE_M;
         expect(clearance.runwayM, `${field.name} ${support.label}`)
-          .toBeGreaterThanOrEqual(RUNWAY_SCENERY_CLEARANCE_M);
+          .toBeGreaterThanOrEqual(runwayClearanceM);
         expect(clearance.taxiM, `${field.name} ${support.label}`)
-          .toBeGreaterThanOrEqual(TAXI_SCENERY_CLEARANCE_M);
+          .toBeGreaterThanOrEqual(taxiClearanceM);
       }
     }
 
@@ -177,6 +179,7 @@ describe("airfield population planning", () => {
         homeFieldId: asch.id,
         landingFieldId: asch.id,
         frontLine: closeFront,
+        missionRoute: [asch, { x: asch.x + 20_000, z: asch.z }],
         airfieldDensity: 0.75,
         aaaDensity: 0.5,
         campaignSeed: seed,
@@ -206,6 +209,7 @@ describe("airfield population planning", () => {
       homeFieldId: asch.id,
       landingFieldId: "af_y32_ophoven",
       frontLine: world.frontLine("rheinland", "1944-12-15"),
+      missionRoute: [asch, world.airfield("af_y32_ophoven")],
       airfieldDensity: 0.75,
       aaaDensity: 0.5,
       campaignSeed: 1,

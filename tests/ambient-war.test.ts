@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import path from "node:path";
-import { createCampaign } from "../src/core/campaign/create.js";
+import { createCampaign, DEFAULT_PREFS } from "../src/core/campaign/create.js";
+import { savePrefs } from "../src/core/campaign/state.js";
 import { Db } from "../src/core/db/database.js";
 import { loadDatasetPack, World } from "../src/core/data/loader.js";
 import { previewMissionText, generateMission, type MissionDraft } from "../src/core/mission/service.js";
@@ -201,7 +202,9 @@ describe("ambient war layer", () => {
       }
       if (
         ambient.some((flight) => flight.purpose === "friendly_patrol") &&
-        ambient.some((flight) => flight.purpose === "enemy_fighter_sortie")
+        ambient.some((flight) =>
+          flight.purpose === "enemy_fighter_sortie" || flight.purpose === "enemy_scramble"
+        )
       ) {
         combinedPatrolDraft ??= draft;
       }
@@ -212,9 +215,16 @@ describe("ambient war layer", () => {
     expect(combinedPatrolDraft).not.toBeNull();
     expect(combinedPatrolDraft!.plan.ambientFlights?.filter(
       (flight) => flight.purpose === "friendly_patrol"
-    )).toHaveLength(2);
+    )).toHaveLength(3);
     expect(combinedPatrolDraft!.briefing).toContain("friendly fighters");
-    expect(combinedPatrolDraft!.briefing).toContain("Independent enemy fighter sorties");
+    expect(combinedPatrolDraft!.briefing).toContain("enemy fighters in");
+    const scramble = combinedPatrolDraft!.plan.ambientFlights?.find(
+      (flight) => flight.purpose === "enemy_scramble"
+    )!;
+    expect(scramble).toBeDefined();
+    expect(scramble.groundStart).toBeDefined();
+    expect(scramble.count).toBe(2);
+    expect(scramble.route[0].altM).toBe(world.airfield(scramble.groundStart!.airfieldId).y);
 
     const raid = raidDraft!.plan.ambientFlights!.find((flight) => flight.purpose === "enemy_bombing_raid")!;
     const escort = raidDraft!.plan.ambientFlights!.find(
@@ -229,10 +239,9 @@ describe("ambient war layer", () => {
     expect(raid.typeId).toBe("ju88a4");
     expect(["bombs", "mixed"]).toContain(payload.kind);
     expect(raid.attack.mode).toBe("ground");
-    expect(raid.attack.routeIndex).toBe(2);
+    expect(raid.attack.routeIndex).toBe(1);
     expect(raid.route).toHaveLength(5);
-    expect(raid.count).toBeGreaterThanOrEqual(3);
-    expect(raid.count).toBeLessThanOrEqual(4);
+    expect(raid.count).toBe(6);
     expect(raid.attack.x).toBe(homeField.x);
     expect(raid.attack.z).toBe(homeField.z);
     expect(escort).toBeDefined();
@@ -241,8 +250,7 @@ describe("ambient war layer", () => {
     expect(escort.coverDurationSec).toBeGreaterThan(raid.attack.durationSec);
     expect(escort.coverUntilRouteIndex).toBe(3);
     expect(escort.route).toHaveLength(raid.route.length);
-    expect(escort.count).toBeGreaterThanOrEqual(2);
-    expect(escort.count).toBeLessThanOrEqual(3);
+    expect(escort.count).toBe(2);
     expect(escortPayload.kind).toBe("guns");
 
     const text = previewMissionText(world, raidDraft!, "rheinland");
@@ -260,6 +268,10 @@ describe("ambient war layer", () => {
     expect(text).toContain('Name = "Cover bomber formation";');
     expect(text).toContain("CoverGroup = 1;");
     expect(text).toContain("MCU_CMD_ForceComplete");
+    expect(text).toContain('Name = "Bomber formation bingo bombs";');
+    expect(text).toContain("Type = 9;");
+    expect(text).toContain('Name = "Bomber attack complete";');
+    expect(text).toContain("EmergencyOrdnanceDrop = 1;");
     expect(text).toContain('Name = "Bomber escort egress timer";');
     const ambientFlights = raidDraft!.plan.ambientFlights!;
     const bomberNumber = ambientFlights.indexOf(raid) + 1;
@@ -304,6 +316,67 @@ describe("ambient war layer", () => {
       .toHaveLength(1);
   });
 
+  it("builds max-activity fighter packages, runway scrambles, and a ten-bomber raid", async () => {
+    const { db, id } = await campaign(world, 889);
+    savePrefs(db, id, { ...DEFAULT_PREFS, enemyDensity: 1 });
+    const draft = findDraft(
+      db,
+      world,
+      id,
+      (candidate) => candidate.plan.ambientFlights?.some(
+        (flight) => flight.purpose === "enemy_bombing_raid"
+      ) ?? false
+    );
+    const ambient = draft.plan.ambientFlights ?? [];
+    const friendlyPatrols = ambient.filter((flight) => flight.purpose === "friendly_patrol");
+    const enemyPatrols = ambient.filter((flight) =>
+      flight.purpose === "enemy_fighter_sortie" || flight.purpose === "enemy_scramble"
+    );
+    const scrambles = ambient.filter((flight) => flight.purpose === "enemy_scramble");
+    const bombers = ambient.find((flight) => flight.purpose === "enemy_bombing_raid")!;
+    const escort = ambient.find((flight) => flight.purpose === "enemy_bomber_escort")!;
+
+    expect(friendlyPatrols).toHaveLength(4);
+    expect(enemyPatrols).toHaveLength(4);
+    expect(friendlyPatrols.every((flight) => flight.count === 8)).toBe(true);
+    expect(enemyPatrols.every((flight) => flight.count === 8)).toBe(true);
+    expect(scrambles).toHaveLength(2);
+    expect(new Set(scrambles.map((flight) => flight.groundStart?.airfieldId)).size).toBe(2);
+    expect(scrambles.some((flight) => flight.groundStart?.trigger === "random")).toBe(true);
+    expect(bombers.count).toBe(10);
+    expect(escort.count).toBe(8);
+
+    let proximityDraft: MissionDraft | undefined;
+    for (let reroll = 0; reroll < 80; reroll++) {
+      const candidate = generateMission(db, world, id, {
+        forceTemplateId: "t_airfield",
+        reroll
+      });
+      if (candidate.plan.ambientFlights?.some(
+        (flight) =>
+          flight.purpose === "enemy_scramble" &&
+          flight.groundStart?.trigger === "proximity"
+      )) {
+        proximityDraft = candidate;
+        break;
+      }
+    }
+    expect(proximityDraft).toBeDefined();
+    const text = previewMissionText(world, proximityDraft!, "rheinland");
+    const takeoffBlocks = text.match(/^MCU_CMD_TakeOff\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [];
+    const checkZoneBlocks = text.match(/^MCU_CheckZone\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [];
+    const scramblePlaneBlocks = (text.match(/^Plane\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [])
+      .filter((block) => block.includes('Name = "Airfield alert scramble'));
+
+    expect(takeoffBlocks).toHaveLength(2);
+    expect(checkZoneBlocks.length).toBeGreaterThanOrEqual(1);
+    expect(checkZoneBlocks[0]).toContain("PlaneCoalitions = [1];");
+    expect(text).toContain("OnMessages");
+    expect(text).toContain("Type = 6;");
+    expect(scramblePlaneBlocks).toHaveLength(16);
+    expect(scramblePlaneBlocks.every((block) => block.includes("StartInAir = 1;"))).toBe(true);
+  });
+
   it("populates and defends friendly airfields, services the home field, and marks the contested front", async () => {
     const { db, id } = await campaign(world, 885);
     const bofors = world.ds.vehicles.find((vehicle) => vehicle.id === "us_bofors")!;
@@ -332,8 +405,8 @@ describe("ambient war layer", () => {
     const homePopulation = populations.find((field) => field.airfieldId === "af_y29_asch")!;
 
     expect(friendlyFields.every((field) => field.parking)).toBe(true);
-    expect(friendlyFields.every((field) => field.populationAnchors?.length)).toBe(true);
     expect(friendlyPopulations).toHaveLength(friendlyFields.length);
+    expect(friendlyPopulations.every((field) => field.parkingSlots.length > 0)).toBe(true);
     expect(defenses).toHaveLength(
       populations.reduce((sum, field) => sum + field.approachAaaPairs * 2, 0)
     );
