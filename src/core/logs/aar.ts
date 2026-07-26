@@ -22,6 +22,29 @@ export interface CrewOutcome {
   groundKills: Array<{ targetType: string; minute: number }>;
 }
 
+export interface LoadoutIntegrityCheck {
+  pilotId: string;
+  pilotName: string;
+  status: "verified" | "mismatch" | "unverified";
+  expected: {
+    aircraftType: string;
+    payloadId: number;
+    wmMask: number;
+    fuel: number;
+  };
+  observed?: {
+    aircraftType: string;
+    payloadId?: number;
+    wmMask?: number;
+    fuel?: number;
+  };
+  violations: Array<{
+    field: "aircraft" | "payload" | "weapon_mask" | "fuel";
+    expected: string;
+    observed: string;
+  }>;
+}
+
 export interface AarSummary {
   matchedMissionFile: string;
   durationMin: number;
@@ -30,7 +53,51 @@ export interface AarSummary {
   objectiveResults: Array<{ success: boolean; coalition: number }>;
   enemyAircraftDowned: number;
   groundTargetsDestroyed: number;
+  /** Optional for reports and fixtures created before configuration verification existed. */
+  loadoutIntegrity?: LoadoutIntegrityCheck[];
   unmatchedNote?: string;
+}
+
+const ALLIED_COUNTRIES = new Set([101, 102, 103]);
+const AXIS_COUNTRIES = new Set([201]);
+
+function sideForCountry(country: number): "allied" | "axis" | null {
+  if (ALLIED_COUNTRIES.has(country)) return "allied";
+  if (AXIS_COUNTRIES.has(country)) return "axis";
+  return null;
+}
+
+function logLineKey(line: LogSet["lines"][number]): string {
+  return JSON.stringify([
+    line.tick,
+    line.atype,
+    Object.entries(line.kv).sort(([a], [b]) => a.localeCompare(b)),
+    line.pos ? [line.pos.x, line.pos.y, line.pos.z] : null
+  ]);
+}
+
+/** Merge coop log sets while retaining each distinct event only once. Host and
+ * client logs commonly repeat the same world-event stream. */
+export function mergeLogSets(sets: LogSet[]): LogSet {
+  if (sets.length === 0) throw new Error("At least one IL-2 log set is required.");
+  const seen = new Set<string>();
+  const lines = sets
+    .flatMap((set) => set.lines)
+    .filter((line) => {
+      const key = logLineKey(line);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => a.tick - b.tick);
+  return {
+    key: sets.map((set) => set.key).join("+"),
+    files: sets.flatMap((set) => set.files),
+    hash: sets.map((set) => set.hash).join("+"),
+    missionFile: sets.find((set) => set.missionFile)?.missionFile ?? "",
+    gameDate: sets.find((set) => set.gameDate)?.gameDate,
+    lines
+  };
 }
 
 export function buildAar(world: World, plan: MissionPlan, set: LogSet, mapId: string, planDate: string): AarSummary {
@@ -54,6 +121,16 @@ export function buildAar(world: World, plan: MissionPlan, set: LogSet, mapId: st
         planeIdBySlot.set(slot.pilotId, pp.planeId);
       }
     }
+  }
+  const usedPlaneIds = new Set(planeIdBySlot.values());
+  const unmatchedPlayerSlots = plan.crew.filter((slot) =>
+    slot.isPlayerSeat && !planeIdBySlot.has(slot.pilotId)
+  );
+  const unmatchedPlayerPlanes = ev.playerPlanes.filter((plane) =>
+    !usedPlaneIds.has(plane.planeId)
+  );
+  if (unmatchedPlayerSlots.length === 1 && unmatchedPlayerPlanes.length === 1) {
+    planeIdBySlot.set(unmatchedPlayerSlots[0].pilotId, unmatchedPlayerPlanes[0].planeId);
   }
 
   const damageByTarget = new Map<number, number>();
@@ -90,9 +167,17 @@ export function buildAar(world: World, plan: MissionPlan, set: LogSet, mapId: st
     if (!o) return { label: "unidentified object", isPlane: false };
     return { label: o.type || "object", isPlane: isPlaneId(id) };
   };
+  const crewPlaneIds = new Set([...planeIdBySlot.values()]);
+  const isKnownFriendlyTarget = (id: number): boolean => {
+    if (crewPlaneIds.has(id)) return true;
+    const target = ev.objects.get(id);
+    return target ? sideForCountry(target.country) === sq.side : false;
+  };
+  const friendlyFireEvents: string[] = [];
 
   const crew: CrewOutcome[] = plan.crew.map((slot) => {
-    const planeId = planeIdBySlot.get(slot.pilotId) ?? -999;
+    const matchedPlaneId = planeIdBySlot.get(slot.pilotId);
+    const planeId = matchedPlaneId ?? -999;
     const botId = planeId >= 0 ? pilotBotForPlane(planeId) : null;
     const bail = ev.bailouts.find((b) => b.parentId === planeId || (botId !== null && b.botId === botId));
     let bailedOverEnemy = false;
@@ -109,6 +194,12 @@ export function buildAar(world: World, plan: MissionPlan, set: LogSet, mapId: st
     for (const kk of kills) {
       const t = describeTarget(kk.targetId);
       if (/bot/i.test(t.label)) continue; // crew casualties inside a killed vehicle
+      if (isKnownFriendlyTarget(kk.targetId)) {
+        friendlyFireEvents.push(
+          `Friendly-fire incident: ${slot.pilotName} destroyed friendly ${t.label}.`
+        );
+        continue;
+      }
       (t.isPlane ? air : ground).push({ targetType: t.label, minute: ticksToMinutes(kk.tick) });
     }
     return {
@@ -116,7 +207,8 @@ export function buildAar(world: World, plan: MissionPlan, set: LogSet, mapId: st
       pilotName: slot.pilotName,
       marking: slot.marking,
       isPlayerSeat: slot.isPlayerSeat,
-      tookOff: plan.airStart || ev.takeoffs.some((t) => t.planeId === planeId),
+      tookOff: matchedPlaneId !== undefined &&
+        (plan.airStart || ev.takeoffs.some((t) => t.planeId === planeId)),
       landed: ev.landings.some((l) => l.planeId === planeId),
       bailedOut: Boolean(bail),
       bailedOverEnemy,
@@ -128,17 +220,108 @@ export function buildAar(world: World, plan: MissionPlan, set: LogSet, mapId: st
     };
   });
 
-  const crewPlaneIds = new Set([...planeIdBySlot.values()]);
   const enemyAircraftDowned = ev.kills.filter((kk) => {
     const t = ev.objects.get(kk.targetId);
-    return t && isPlaneId(kk.targetId) && !crewPlaneIds.has(kk.targetId) && crewPlaneIds.has(kk.attackerId);
+    return t &&
+      isPlaneId(kk.targetId) &&
+      !isKnownFriendlyTarget(kk.targetId) &&
+      crewPlaneIds.has(kk.attackerId);
   }).length;
   const groundTargetsDestroyed = ev.kills.filter((kk) => {
     const t = ev.objects.get(kk.targetId);
-    return t && !isPlaneId(kk.targetId) && !/bot/i.test(t.type) && crewPlaneIds.has(kk.attackerId);
+    return t &&
+      !isPlaneId(kk.targetId) &&
+      !/bot/i.test(t.type) &&
+      !isKnownFriendlyTarget(kk.targetId) &&
+      crewPlaneIds.has(kk.attackerId);
   }).length;
 
-  const friendlyEvents: string[] = [];
+  const normalizeType = (value: string): string =>
+    value.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const expectedFuel = plan.fieldService?.startingFuelFraction ?? 0.75;
+  const loadoutIntegrity: LoadoutIntegrityCheck[] = plan.crew
+    .filter((slot) => slot.isPlayerSeat)
+    .map((slot) => {
+      const type = world.aircraftType(slot.aircraftTypeId ?? plan.aircraftTypeId);
+      const payload = type.payloads.find((candidate) => candidate.id === slot.payloadId)
+        ?? type.payloads[0];
+      const planeId = planeIdBySlot.get(slot.pilotId);
+      const observed = planeId === undefined
+        ? undefined
+        : ev.playerPlanes.find((plane) => plane.planeId === planeId);
+      const expected: LoadoutIntegrityCheck["expected"] = {
+        aircraftType: type.name,
+        payloadId: payload.id,
+        wmMask: payload.wmMask,
+        fuel: expectedFuel
+      };
+      if (!observed) {
+        return {
+          pilotId: slot.pilotId,
+          pilotName: slot.pilotName,
+          status: "unverified" as const,
+          expected,
+          violations: []
+        };
+      }
+
+      const violations: LoadoutIntegrityCheck["violations"] = [];
+      const aircraftTypeObserved = observed.type.trim().length > 0;
+      if (
+        aircraftTypeObserved &&
+        normalizeType(observed.type) !== normalizeType(type.name)
+      ) {
+        violations.push({
+          field: "aircraft",
+          expected: type.name,
+          observed: observed.type || "not reported"
+        });
+      }
+      if (observed.payloadId !== undefined && observed.payloadId !== payload.id) {
+        violations.push({
+          field: "payload",
+          expected: String(payload.id),
+          observed: String(observed.payloadId)
+        });
+      }
+      if (observed.wmMask !== undefined && observed.wmMask !== payload.wmMask) {
+        violations.push({
+          field: "weapon_mask",
+          expected: String(payload.wmMask),
+          observed: String(observed.wmMask)
+        });
+      }
+      if (observed.fuel !== undefined && Math.abs(observed.fuel - expectedFuel) > 0.02) {
+        violations.push({
+          field: "fuel",
+          expected: `${Math.round(expectedFuel * 100)}%`,
+          observed: `${Math.round(observed.fuel * 100)}%`
+        });
+      }
+      const incomplete = !aircraftTypeObserved ||
+        observed.payloadId === undefined ||
+        observed.wmMask === undefined ||
+        observed.fuel === undefined;
+      return {
+        pilotId: slot.pilotId,
+        pilotName: slot.pilotName,
+        status: violations.length
+          ? "mismatch" as const
+          : incomplete
+            ? "unverified" as const
+            : "verified" as const,
+        expected,
+        observed: {
+          aircraftType: observed.type,
+          payloadId: observed.payloadId,
+          wmMask: observed.wmMask,
+          fuel: observed.fuel
+        },
+        violations
+      };
+    });
+
+  const friendlyEvents: string[] = [...friendlyFireEvents];
   for (const c of crew) {
     if (c.pilotDied) friendlyEvents.push(`${c.pilotName} was killed in action.`);
     else if (c.bailedOut) friendlyEvents.push(`${c.pilotName} bailed out ${c.bailedOverEnemy ? "over enemy territory" : "over friendly lines"}.`);
@@ -149,6 +332,14 @@ export function buildAar(world: World, plan: MissionPlan, set: LogSet, mapId: st
   const duration = ev.missionEndTick !== null
     ? ticksToMinutes(ev.missionEndTick)
     : ticksToMinutes(Math.max(0, ...set.lines.map((l) => l.tick)));
+  const unmatchedCrew = plan.crew.filter((slot) => !planeIdBySlot.has(slot.pilotId));
+  const unmatchedNote = unmatchedCrew.length === 0
+    ? undefined
+    : unmatchedCrew.length === plan.crew.length
+      ? "No flight aircraft could be matched in this log set — is this the right mission's log?"
+      : `Some flight aircraft could not be matched in this log set: ${
+        unmatchedCrew.map((slot) => slot.pilotName).join(", ")
+      }. Unmatched crew received no takeoff credit.`;
 
   return {
     matchedMissionFile: set.missionFile,
@@ -158,8 +349,7 @@ export function buildAar(world: World, plan: MissionPlan, set: LogSet, mapId: st
     objectiveResults: ev.objectives.map((o) => ({ success: o.success, coalition: o.coalition })),
     enemyAircraftDowned,
     groundTargetsDestroyed,
-    unmatchedNote: planeIdBySlot.size === 0
-      ? "No flight aircraft could be matched in this log set — is this the right mission's log?"
-      : undefined
+    loadoutIntegrity,
+    unmatchedNote
   };
 }

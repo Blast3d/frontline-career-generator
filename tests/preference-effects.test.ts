@@ -4,6 +4,7 @@ import {
   ambientConvoyCount,
   ambientEnemyPatrolChance,
   bomberFormationSize,
+  campaignBattleIntensity,
   enemyPilotSkill,
   fighterPatrolPackage,
   frontBattleCount,
@@ -28,11 +29,9 @@ describe("mission preference effects", () => {
     expect(preview.fighterAircraftPerGroup).toBe(2);
     expect(preview.maximumBomberFormation).toBe(6);
     expect(preview.convoyCount).toBe(2);
-    expect(preview.frontBattleCount).toBe(2);
-    expect(preview.frontSmokeColumnCount).toBe(6);
-    expect(preview.objectiveAaaCount).toBe(3);
-    expect(preview.homeAirfieldStaticTarget).toBe(11);
-    expect(preview.operationalAirfieldStaticTarget).toBe(8);
+    expect(preview.objectiveAaaCount).toBe(4);
+    expect(preview.homeAirfieldStaticTarget).toBe(26);
+    expect(preview.operationalAirfieldStaticTarget).toBe(18);
     expect(preview.typicalEnemySkillMin).toBeCloseTo(0.45);
     expect(preview.typicalEnemySkillMax).toBeCloseTo(0.65);
   });
@@ -55,17 +54,43 @@ describe("mission preference effects", () => {
     expect(bomberFormationSize(0.5)).toBe(6);
     expect(bomberFormationSize(1)).toBe(10);
     expect(ambientConvoyCount(-1)).toBe(1);
-    expect(ambientConvoyCount(2)).toBe(3);
+    expect(ambientConvoyCount(2)).toBe(5);
     expect(objectiveAaaCount(-1, true)).toBe(0);
-    expect(objectiveAaaCount(2, true)).toBe(5);
+    expect(objectiveAaaCount(2, true)).toBe(8);
     expect(enemyPilotSkill(0, 0, -1)).toBe(0.2);
     expect(enemyPilotSkill(1, 1, 1)).toBe(1);
   });
 
-  it("adds the high-density front battle pocket only at the documented threshold", () => {
-    expect(frontBattleCount(0.7)).toBe(2);
-    expect(frontBattleCount(0.75)).toBe(3);
-    expect(frontSmokeColumnCount(0.7)).toBe(6);
-    expect(frontSmokeColumnCount(0.75)).toBe(7);
+  it("drives front battles and smoke from campaign intensity with doubled high-end ceilings", () => {
+    const quiet = campaignBattleIntensity({
+      turn: 0,
+      frontShiftM: 0,
+      supplyAllied: 0.9,
+      supplyAxis: 0.9,
+      fuelAllied: 0.9,
+      fuelAxis: 0.9,
+      munitionsAllied: 0.9,
+      munitionsAxis: 0.9,
+      logisticsMomentumAllied: 0,
+      logisticsMomentumAxis: 0
+    });
+    const intense = campaignBattleIntensity({
+      turn: 30,
+      frontShiftM: 20_000,
+      supplyAllied: 0.15,
+      supplyAxis: 0.15,
+      fuelAllied: 0.15,
+      fuelAxis: 0.15,
+      munitionsAllied: 0.15,
+      munitionsAxis: 0.15,
+      logisticsMomentumAllied: 0.8,
+      logisticsMomentumAxis: -0.8
+    });
+
+    expect(intense).toBeGreaterThan(quiet);
+    expect(frontBattleCount(0)).toBe(2);
+    expect(frontBattleCount(1)).toBe(6);
+    expect(frontSmokeColumnCount(0)).toBe(5);
+    expect(frontSmokeColumnCount(1)).toBe(16);
   });
 });

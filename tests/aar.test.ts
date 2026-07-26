@@ -3,9 +3,9 @@ import path from "node:path";
 import { Db } from "../src/core/db/database.js";
 import { loadDatasetPack, World } from "../src/core/data/loader.js";
 import { createCampaign } from "../src/core/campaign/create.js";
-import { generateMission } from "../src/core/mission/service.js";
+import { generateMission, importAar } from "../src/core/mission/service.js";
 import { parseLogText } from "../src/core/logs/parse.js";
-import { buildAar } from "../src/core/logs/aar.js";
+import { buildAar, mergeLogSets } from "../src/core/logs/aar.js";
 import { adjudicateClaims } from "../src/core/claims/claims.js";
 import { Rng } from "../src/core/util/rng.js";
 import type { LogSet } from "../src/core/logs/parse.js";
@@ -14,14 +14,24 @@ const PACK_DIR = path.join(process.cwd(), "resources", "data", "base");
 
 /** Build a synthetic missionReport log for the generated plan: the player takes off,
  *  shoots down one enemy plane, destroys a truck, and lands. */
-function syntheticLog(playerName: string, marking: string, missionFile: string): string {
+function syntheticLog(
+  playerName: string,
+  marking: string,
+  missionFile: string,
+  configuration: {
+    aircraftType: string;
+    payloadId: number;
+    fuel: number;
+    wmMask: number;
+  }
+): string {
   const player = `${playerName} — ${marking}`;
   return [
     `T:0 AType:15 VER:17`,
     `T:0 AType:0 GDate:1942.11.5 GTime:11:0:0 MFile:${missionFile} MID: GType:2 CNTRS:0:0,101:101,201:201 SETTS:1111 MODS:0 PRESET:0 AQMID:0 ROUNDS: 1 POINTS: 100`,
-    `T:1 AType:12 ID:100 TYPE:LaGG-3 ser.29 COUNTRY:101 NAME:${player} PID:-1 POS(120000.0,80.0,280000.0)`,
+    `T:1 AType:12 ID:100 TYPE:${configuration.aircraftType} COUNTRY:101 NAME:${player} PID:-1 POS(120000.0,80.0,280000.0)`,
     `T:1 AType:12 ID:101 TYPE:BotPilot_LaGG3 COUNTRY:101 NAME:BotPilot PID:100 POS(120000.0,80.0,280000.0)`,
-    `T:2 AType:10 PLID:100 PID:101 BUL:600 SH:0 BOMB:0 RCT:0 (120000.0,80.0,280000.0) IDS:00000000-0000-0000-0000-000000000000 LOGIN:00000000-0000-0000-0000-000000000000 NAME:Player TYPE:LaGG-3 ser.29 COUNTRY:101 FORM:0 FIELD:0 INAIR:1 PARENT:-1 ISPL:1 ISTSTART:1 PAYLOAD:0 FUEL:0.700 SKIN: WM:1`,
+    `T:2 AType:10 PLID:100 PID:101 BUL:600 SH:0 BOMB:0 RCT:0 (120000.0,80.0,280000.0) IDS:00000000-0000-0000-0000-000000000000 LOGIN:00000000-0000-0000-0000-000000000000 NAME:Player TYPE:${configuration.aircraftType} COUNTRY:101 FORM:0 FIELD:0 INAIR:1 PARENT:-1 ISPL:1 ISTSTART:1 PAYLOAD:${configuration.payloadId} FUEL:${configuration.fuel.toFixed(3)} SKIN: WM:${configuration.wmMask}`,
     `T:100 AType:5 PID:100 POS(120010.0,120.0,280010.0)`,
     `T:2000 AType:12 ID:300 TYPE:Bf 109 F-4 COUNTRY:201 NAME:Bf 109 F-4 PID:-1 POS(118000.0,2000.0,240000.0)`,
     `T:2000 AType:12 ID:301 TYPE:BotPilot_Bf109 COUNTRY:201 NAME:BotPilot PID:300 POS(118000.0,2000.0,240000.0)`,
@@ -49,8 +59,15 @@ describe("logs → AAR → claims", () => {
     });
     const draft = generateMission(db, world, id, {});
     const player = draft.plan.crew.find((c) => c.isPlayerSeat)!;
+    const type = world.aircraftType(player.aircraftTypeId ?? draft.plan.aircraftTypeId);
+    const payload = type.payloads.find((candidate) => candidate.id === player.payloadId)!;
     const missionFile = `Multiplayer/FCG_AAR_Test_T000.msnbin`;
-    const text = syntheticLog(player.pilotName, player.marking, missionFile);
+    const text = syntheticLog(player.pilotName, player.marking, missionFile, {
+      aircraftType: type.name,
+      payloadId: payload.id,
+      fuel: draft.plan.fieldService?.startingFuelFraction ?? 0.75,
+      wmMask: payload.wmMask
+    });
     const set: LogSet | null = parseLogText(text, "2026-01-01_11-00-00", ["synthetic"]);
     expect(set).not.toBeNull();
 
@@ -64,6 +81,264 @@ describe("logs → AAR → claims", () => {
     expect(crew.groundKills.length).toBe(1);
     expect(aar.enemyAircraftDowned).toBe(1);
     expect(aar.durationMin).toBeGreaterThan(0);
+    expect(aar.loadoutIntegrity?.[0].status).toBe("verified");
+    expect(draft.plan.airStart).toBe(true);
+    const unmatchedCrew = aar.crew.filter((outcome) => outcome.pilotId !== player.pilotId);
+    expect(unmatchedCrew.length).toBeGreaterThan(0);
+    expect(unmatchedCrew.every((outcome) => !outcome.tookOff)).toBe(true);
+    expect(aar.unmatchedNote).toContain(unmatchedCrew[0].pilotName);
+    expect(aar.unmatchedNote).toContain("no takeoff credit");
+
+    expect(draft.plan.crew[0].isPlayerSeat).toBe(false);
+    db.run(
+      "UPDATE missions SET status='exported', file_base=? WHERE id=?",
+      ["FCG_AAR_Test_T000", draft.id]
+    );
+    const before = db.get("SELECT * FROM pilots WHERE id=?", [player.pilotId])!;
+    const outcome = importAar(db, world, id, draft.id, [set!], [
+      { pilotId: player.pilotId, kind: "air", target: "Bf 109 F-4", logVerified: true },
+      { pilotId: player.pilotId, kind: "ground", target: "Opel Blitz", logVerified: true }
+    ], ".");
+    const after = db.get("SELECT * FROM pilots WHERE id=?", [player.pilotId])!;
+
+    expect(Number(after.sorties)).toBe(Number(before.sorties) + 1);
+    expect(Number(after.lead_sorties)).toBe(Number(before.lead_sorties));
+    expect(Number(after.mission_successes)).toBe(Number(before.mission_successes));
+    expect(Number(after.career_points)).toBeGreaterThanOrEqual(Number(before.career_points) + 3);
+    expect(outcome.aar.objectiveResults.some((result) => result.success)).toBe(false);
+    expect(outcome.score.impacts.axis.supply).toBeLessThan(0);
+    expect(outcome.score.impacts.axis.fuel).toBeLessThan(0);
+    const missionResult = db.get("SELECT score, score_json, logistics_impact_json FROM missions WHERE id=?", [draft.id])!;
+    expect(Number(missionResult.score)).toBe(outcome.score.score);
+    expect(JSON.parse(String(missionResult.score_json)).grade).toBe(outcome.score.grade);
+    expect(JSON.parse(String(missionResult.logistics_impact_json)).axis.supply).toBeLessThan(0);
+  });
+
+  it("leaves player configuration unverified when required log fields are missing", async () => {
+    const db = await Db.open(null);
+    const id = createCampaign(db, world, {
+      name: "Incomplete Integrity Test", datasetId: "base", mapId: "stalingrad",
+      startDate: "1942-11-05", playerName: "T. Pilot", squadronId: "vvs_237iap", seed: 22
+    });
+    const draft = generateMission(db, world, id, {});
+    const player = draft.plan.crew.find((crew) => crew.isPlayerSeat)!;
+    const type = world.aircraftType(player.aircraftTypeId ?? draft.plan.aircraftTypeId);
+    const payload = type.payloads.find((candidate) => candidate.id === player.payloadId)!;
+    const complete = syntheticLog(
+      player.pilotName,
+      player.marking,
+      "Multiplayer/FCG_Incomplete_Integrity_T000.msnbin",
+      {
+        aircraftType: type.name,
+        payloadId: payload.id,
+        fuel: draft.plan.fieldService?.startingFuelFraction ?? 0.75,
+        wmMask: payload.wmMask
+      }
+    );
+    const variants = [
+      complete.replace(
+        ` TYPE:${type.name} COUNTRY:101 FORM:0`,
+        " COUNTRY:101 FORM:0"
+      ),
+      complete.replace(/\sPAYLOAD:-?\d+/, ""),
+      complete.replace(/\sFUEL:[\d.]+/, ""),
+      complete.replace(/\sWM:-?\d+/, "")
+    ];
+
+    for (const [index, text] of variants.entries()) {
+      const set = parseLogText(text, `missing-${index}`, [`missing-${index}`]);
+      expect(set).not.toBeNull();
+      const aar = buildAar(world, draft.plan, set!, "stalingrad", draft.date);
+      expect(aar.loadoutIntegrity?.[0].status).toBe("unverified");
+      expect(aar.loadoutIntegrity?.[0].violations).toEqual([]);
+    }
+  });
+
+  it("deduplicates repeated coop world-event lines before building the AAR", async () => {
+    const db = await Db.open(null);
+    const id = createCampaign(db, world, {
+      name: "Coop Dedupe Test", datasetId: "base", mapId: "stalingrad",
+      startDate: "1942-11-05", playerName: "T. Pilot", squadronId: "vvs_237iap", seed: 23
+    });
+    const draft = generateMission(db, world, id, {});
+    const player = draft.plan.crew.find((crew) => crew.isPlayerSeat)!;
+    const type = world.aircraftType(player.aircraftTypeId ?? draft.plan.aircraftTypeId);
+    const payload = type.payloads.find((candidate) => candidate.id === player.payloadId)!;
+    const text = syntheticLog(
+      player.pilotName,
+      player.marking,
+      "Multiplayer/FCG_Coop_Dedupe_T000.msnbin",
+      {
+        aircraftType: type.name,
+        payloadId: payload.id,
+        fuel: draft.plan.fieldService?.startingFuelFraction ?? 0.75,
+        wmMask: payload.wmMask
+      }
+    );
+    const host = parseLogText(text, "host", ["host.txt"])!;
+    const client = parseLogText(text, "client", ["client.txt"])!;
+    const merged = mergeLogSets([host, client]);
+
+    expect(merged.lines).toHaveLength(host.lines.length);
+    const aar = buildAar(world, draft.plan, merged, "stalingrad", draft.date);
+    const outcome = aar.crew.find((crew) => crew.pilotId === player.pilotId)!;
+    expect(outcome.airKills).toHaveLength(1);
+    expect(outcome.groundKills).toHaveLength(1);
+    expect(aar.enemyAircraftDowned).toBe(1);
+    expect(aar.groundTargetsDestroyed).toBe(1);
+  });
+
+  it("reports known friendly-country kills without awarding positive kill credit", async () => {
+    const db = await Db.open(null);
+    const id = createCampaign(db, world, {
+      name: "Friendly Fire Test", datasetId: "base", mapId: "stalingrad",
+      startDate: "1942-11-05", playerName: "T. Pilot", squadronId: "vvs_237iap", seed: 24
+    });
+    const draft = generateMission(db, world, id, {});
+    const player = draft.plan.crew.find((crew) => crew.isPlayerSeat)!;
+    const type = world.aircraftType(player.aircraftTypeId ?? draft.plan.aircraftTypeId);
+    const payload = type.payloads.find((candidate) => candidate.id === player.payloadId)!;
+    const text = syntheticLog(
+      player.pilotName,
+      player.marking,
+      "Multiplayer/FCG_Friendly_Fire_T000.msnbin",
+      {
+        aircraftType: type.name,
+        payloadId: payload.id,
+        fuel: draft.plan.fieldService?.startingFuelFraction ?? 0.75,
+        wmMask: payload.wmMask
+      }
+    ).replaceAll("COUNTRY:201", "COUNTRY:101");
+    const set = parseLogText(text, "friendly-fire", ["friendly-fire.txt"])!;
+    const aar = buildAar(world, draft.plan, set, "stalingrad", draft.date);
+    const outcome = aar.crew.find((crew) => crew.pilotId === player.pilotId)!;
+
+    expect(outcome.airKills).toEqual([]);
+    expect(outcome.groundKills).toEqual([]);
+    expect(aar.enemyAircraftDowned).toBe(0);
+    expect(aar.groundTargetsDestroyed).toBe(0);
+    expect(aar.friendlyEvents).toHaveLength(2);
+    expect(aar.friendlyEvents.join(" ")).toContain("Friendly-fire incident");
+    expect(aar.friendlyEvents.join(" ")).toContain("Bf 109 F-4");
+    expect(aar.friendlyEvents.join(" ")).toContain("Opel Blitz");
+  });
+
+  it("penalizes a player configuration that differs from the exported mission", async () => {
+    const db = await Db.open(null);
+    const id = createCampaign(db, world, {
+      name: "Integrity Test", datasetId: "base", mapId: "stalingrad",
+      startDate: "1942-11-05", playerName: "T. Pilot", squadronId: "vvs_237iap", seed: 29
+    });
+    const draft = generateMission(db, world, id, {});
+    const player = draft.plan.crew.find((crew) => crew.isPlayerSeat)!;
+    const type = world.aircraftType(player.aircraftTypeId ?? draft.plan.aircraftTypeId);
+    const payload = type.payloads.find((candidate) => candidate.id === player.payloadId)!;
+    const expectedFuel = draft.plan.fieldService?.startingFuelFraction ?? 0.75;
+    const text = syntheticLog(
+      player.pilotName,
+      player.marking,
+      "Multiplayer/FCG_Integrity_Test_T000.msnbin",
+      {
+        aircraftType: type.name,
+        payloadId: payload.id,
+        fuel: Math.max(0.1, expectedFuel - 0.2),
+        wmMask: payload.wmMask
+      }
+    );
+    const set = parseLogText(text, "2026-01-01_12-00-00", ["integrity"]);
+    expect(set).not.toBeNull();
+
+    db.run(
+      "UPDATE missions SET status='exported', file_base=? WHERE id=?",
+      ["FCG_Integrity_Test_T000", draft.id]
+    );
+    const beforeCampaign = db.get("SELECT * FROM campaigns WHERE id=?", [id])!;
+    const outcome = importAar(db, world, id, draft.id, [set!], [
+      { pilotId: player.pilotId, kind: "air", target: "Bf 109 F-4", logVerified: true }
+    ], ".");
+    const afterPilot = db.get("SELECT * FROM pilots WHERE id=?", [player.pilotId])!;
+    const afterCampaign = db.get("SELECT * FROM campaigns WHERE id=?", [id])!;
+
+    expect(outcome.aar.loadoutIntegrity?.[0].status).toBe("mismatch");
+    expect(outcome.aar.loadoutIntegrity?.[0].violations.map((item) => item.field))
+      .toContain("fuel");
+    expect(outcome.claims[0].status).toBe("denied");
+    expect(outcome.score.grade).toBe("Disaster");
+    expect(outcome.discipline[0].strikeNumber).toBe(1);
+    expect(outcome.discipline[0].outcome).toBe("suspended");
+    expect(Number(afterPilot.integrity_strikes)).toBe(1);
+    expect(String(afterPilot.flight_position)).toBe("wingman");
+    expect(String(afterPilot.status)).toBe("leave");
+    expect(Number(afterCampaign.supply_allied)).toBeLessThan(Number(beforeCampaign.supply_allied));
+    expect(Number(afterCampaign.fuel_allied)).toBeLessThan(Number(beforeCampaign.fuel_allied));
+    expect(Number(afterCampaign.munitions_allied)).toBeLessThan(Number(beforeCampaign.munitions_allied));
+    expect(db.all("SELECT * FROM discipline_records WHERE pilot_id=?", [player.pilotId]))
+      .toHaveLength(1);
+  });
+
+  it("preserves personal success credit for non-offending coop crew", async () => {
+    const db = await Db.open(null);
+    const id = createCampaign(db, world, {
+      name: "Coop Integrity Test", datasetId: "base", mapId: "stalingrad",
+      startDate: "1942-11-05", playerName: "T. Pilot", squadronId: "vvs_237iap", seed: 30
+    });
+    const draft = generateMission(db, world, id, {});
+    const offender = draft.plan.crew.find((crew) => crew.isPlayerSeat)!;
+    const teammate = draft.plan.crew.find((crew) => crew.pilotId !== offender.pilotId)!;
+    teammate.isPlayerSeat = true;
+
+    const offenderType = world.aircraftType(
+      offender.aircraftTypeId ?? draft.plan.aircraftTypeId
+    );
+    const offenderPayload = offenderType.payloads.find(
+      (candidate) => candidate.id === offender.payloadId
+    )!;
+    const teammateType = world.aircraftType(
+      teammate.aircraftTypeId ?? draft.plan.aircraftTypeId
+    );
+    const teammatePayload = teammateType.payloads.find(
+      (candidate) => candidate.id === teammate.payloadId
+    )!;
+    const expectedFuel = draft.plan.fieldService?.startingFuelFraction ?? 0.75;
+    const lines = syntheticLog(
+      offender.pilotName,
+      offender.marking,
+      "Multiplayer/FCG_Coop_Integrity_Test_T000.msnbin",
+      {
+        aircraftType: offenderType.name,
+        payloadId: offenderPayload.id,
+        fuel: Math.max(0.1, expectedFuel - 0.2),
+        wmMask: offenderPayload.wmMask
+      }
+    ).split("\n");
+    const missionEnd = lines.pop()!;
+    const teammateLogName = `${teammate.pilotName} — ${teammate.marking}`;
+    lines.push(
+      `T:3 AType:12 ID:500 TYPE:${teammateType.name} COUNTRY:101 NAME:${teammateLogName} PID:-1 POS(120100.0,80.0,280100.0)`,
+      `T:3 AType:12 ID:501 TYPE:BotPilot_Coop COUNTRY:101 NAME:BotPilot PID:500 POS(120100.0,80.0,280100.0)`,
+      `T:4 AType:10 PLID:500 PID:501 BUL:600 SH:0 BOMB:0 RCT:0 NAME:${teammateLogName} TYPE:${teammateType.name} COUNTRY:101 FORM:0 FIELD:0 INAIR:1 PARENT:-1 ISPL:1 ISTSTART:1 PAYLOAD:${teammatePayload.id} FUEL:${expectedFuel.toFixed(3)} SKIN: WM:${teammatePayload.wmMask}`,
+      "T:110 AType:5 PID:500 POS(120100.0,120.0,280100.0)",
+      "T:3000 AType:8 OBJID:1 RES:1 COAL:1",
+      "T:3900 AType:6 PID:500 POS(120100.0,85.0,280100.0)",
+      "T:4000 AType:4 PLID:500 PID:501 BUL:400 SH:0 BOMB:0 RCT:0",
+      missionEnd
+    );
+    const set = parseLogText(lines.join("\n"), "coop-integrity", ["coop-integrity.txt"])!;
+    db.run(
+      "UPDATE missions SET plan_json=?, status='exported', file_base=? WHERE id=?",
+      [JSON.stringify(draft.plan), "FCG_Coop_Integrity_Test_T000", draft.id]
+    );
+    const before = db.get("SELECT * FROM pilots WHERE id=?", [teammate.pilotId])!;
+
+    const outcome = importAar(db, world, id, draft.id, [set], [], ".");
+    const after = db.get("SELECT * FROM pilots WHERE id=?", [teammate.pilotId])!;
+
+    expect(outcome.score.grade).toBe("Disaster");
+    expect(outcome.score.objectiveSucceeded).toBe(false);
+    expect(outcome.aar.objectiveResults).toContainEqual({ success: true, coalition: 1 });
+    expect(outcome.discipline.map((report) => report.pilotId)).toEqual([offender.pilotId]);
+    expect(Number(after.mission_successes)).toBe(Number(before.mission_successes) + 1);
+    expect(Number(after.career_points)).toBeGreaterThanOrEqual(Number(before.career_points) + 5);
   });
 
   it("adjudicates log-verified claims far more favorably than overclaims", () => {

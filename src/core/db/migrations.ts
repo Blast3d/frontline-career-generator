@@ -154,5 +154,183 @@ CREATE TABLE imported_logs (
     sql: `
 CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `
+  },
+  {
+    version: 3,
+    sql: `
+ALTER TABLE campaigns ADD COLUMN munitions_allied REAL NOT NULL DEFAULT 0.65;
+ALTER TABLE campaigns ADD COLUMN munitions_axis REAL NOT NULL DEFAULT 0.65;
+
+ALTER TABLE pilots ADD COLUMN career_points INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pilots ADD COLUMN mission_successes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pilots ADD COLUMN simulated_sorties INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pilots ADD COLUMN lead_sorties INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pilots ADD COLUMN flight_position TEXT NOT NULL DEFAULT 'wingman';
+
+UPDATE pilots
+SET career_points = (sorties * 2) + (victories * 5) + ground_victories;
+
+CREATE INDEX idx_replacements_due
+ON replacements (campaign_id, stage, eta_date);
+`
+  },
+  {
+    version: 4,
+    sql: `
+UPDATE pilots
+SET ace_ref='hist_ivan_balyuk', name='Ivan Balyuk',
+    victories=MAX(victories, 8), skill=MAX(skill, 0.84)
+WHERE ace_ref='ace_p_grachev';
+
+UPDATE pilots
+SET ace_ref='hist_valentin_makarov', name='Valentin Makarov',
+    victories=MAX(victories, 10), skill=MAX(skill, 0.88)
+WHERE ace_ref='ace_v_orlov';
+
+UPDATE pilots
+SET ace_ref='hist_helmut_bennemann', name='Helmut Bennemann',
+    victories=MAX(victories, 61), skill=MAX(skill, 0.91)
+WHERE ace_ref='ace_h_brandt';
+
+UPDATE pilots
+SET ace_ref='hist_george_preddy', name='George E. Preddy Jr.',
+    victories=MAX(victories, 25), skill=MAX(skill, 0.96)
+WHERE ace_ref='ace_us_whitmore';
+
+UPDATE pilots
+SET ace_ref='hist_glenn_eagleston', name='Glenn T. Eagleston',
+    victories=MAX(victories, 18), skill=MAX(skill, 0.93)
+WHERE ace_ref='ace_us_mercer';
+
+UPDATE pilots
+SET ace_ref='hist_karl_borris', name='Karl Borris',
+    victories=MAX(victories, 42), skill=MAX(skill, 0.91)
+WHERE ace_ref='ace_lw_hartwig';
+
+UPDATE pilots
+SET ace_ref=NULL
+WHERE ace_ref IN (
+  'ace_k_vogel',
+  'ace_us_callahan',
+  'ace_us_kowalczyk',
+  'ace_us_vance',
+  'ace_lw_brenner'
+);
+
+UPDATE pilots
+SET career_points=MAX(career_points, (sorties * 2) + (victories * 5) + ground_victories)
+WHERE ace_ref LIKE 'hist_%';
+`
+  },
+  {
+    version: 5,
+    sql: `
+ALTER TABLE campaigns ADD COLUMN fuel_allied REAL NOT NULL DEFAULT 0.70;
+ALTER TABLE campaigns ADD COLUMN fuel_axis REAL NOT NULL DEFAULT 0.70;
+ALTER TABLE campaigns ADD COLUMN logistics_momentum_allied REAL NOT NULL DEFAULT 0.0;
+ALTER TABLE campaigns ADD COLUMN logistics_momentum_axis REAL NOT NULL DEFAULT 0.0;
+
+ALTER TABLE pilots ADD COLUMN is_ace INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pilots ADD COLUMN ace_since TEXT;
+
+ALTER TABLE aircraft ADD COLUMN repair_work_remaining REAL NOT NULL DEFAULT 0.0;
+
+ALTER TABLE missions ADD COLUMN score INTEGER;
+ALTER TABLE missions ADD COLUMN score_json TEXT;
+ALTER TABLE missions ADD COLUMN logistics_impact_json TEXT;
+
+UPDATE pilots
+SET is_ace=1,
+    ace_since=COALESCE(ace_since, joined_date)
+WHERE victories >= 5;
+
+UPDATE aircraft
+SET repair_work_remaining=MAX(
+  8.0,
+  ((1.0-condition) * 80.0) + CASE WHEN condition < 0.35 THEN 10.0 ELSE 0.0 END
+)
+WHERE status IN ('damaged', 'repair') AND repair_work_remaining <= 0;
+
+CREATE INDEX idx_aircraft_repairs
+ON aircraft (campaign_id, squadron_id, status, repair_until);
+
+CREATE INDEX idx_pilots_ace
+ON pilots (campaign_id, is_ace, victories);
+`
+  },
+  {
+    version: 6,
+    sql: `
+UPDATE pilots
+SET flight_position='squadron_commander'
+WHERE id IN (
+  SELECT candidate.id
+  FROM pilots AS candidate
+  WHERE candidate.status='active'
+    AND candidate.id=(
+      SELECT ranked.id
+      FROM pilots AS ranked
+      WHERE ranked.campaign_id=candidate.campaign_id
+        AND ranked.squadron_id=candidate.squadron_id
+        AND ranked.status='active'
+      ORDER BY
+        CASE WHEN ranked.ace_ref IS NOT NULL THEN 1 ELSE 0 END DESC,
+        ranked.career_points DESC,
+        ranked.victories DESC,
+        ranked.sorties DESC,
+        ranked.skill DESC,
+        ranked.id
+      LIMIT 1
+    )
+    AND NOT EXISTS (
+      SELECT 1
+      FROM pilots AS commander
+      WHERE commander.campaign_id=candidate.campaign_id
+        AND commander.squadron_id=candidate.squadron_id
+        AND commander.status='active'
+        AND commander.flight_position='squadron_commander'
+    )
+);
+
+UPDATE pilots
+SET flight_position='flight_lead'
+WHERE status='active'
+  AND ace_ref LIKE 'hist_%'
+  AND flight_position='wingman'
+  AND EXISTS (
+    SELECT 1
+    FROM pilots AS commander
+    WHERE commander.campaign_id=pilots.campaign_id
+      AND commander.squadron_id=pilots.squadron_id
+      AND commander.status='active'
+      AND commander.flight_position='squadron_commander'
+  );
+
+CREATE INDEX idx_pilot_command
+ON pilots (campaign_id, squadron_id, flight_position, status);
+`
+  },
+  {
+    version: 7,
+    sql: `
+ALTER TABLE pilots ADD COLUMN integrity_strikes INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE missions ADD COLUMN integrity_report_json TEXT;
+
+CREATE TABLE discipline_records (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL,
+  mission_id TEXT NOT NULL,
+  pilot_id TEXT NOT NULL,
+  date TEXT NOT NULL,
+  strike_number INTEGER NOT NULL,
+  outcome TEXT NOT NULL,
+  details_json TEXT NOT NULL,
+  penalties_json TEXT NOT NULL
+);
+
+CREATE INDEX idx_discipline_pilot
+ON discipline_records (campaign_id, pilot_id, strike_number);
+`
   }
 ];

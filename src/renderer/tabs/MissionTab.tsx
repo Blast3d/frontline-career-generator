@@ -4,6 +4,7 @@ import { ShellCtx } from "../App.js";
 import { Panel, Chip, Bar, ErrorBox } from "../ui.js";
 import type { ValidationIssue } from "../../core/mission/export/validate.js";
 import type { ExportResult } from "../../core/mission/export/exporter.js";
+import { flightPositionLabel, type FlightPosition } from "../../core/campaign/career.js";
 import {
   altitudeFromDisplay,
   altitudeToDisplay,
@@ -15,25 +16,44 @@ import {
 } from "../../core/util/units.js";
 
 interface CrewOpts {
-  pilots: Array<{ id: string; name: string; skill: number; fatigue: number; isPlayerPersona: boolean }>;
-  aircraft: Array<{ id: string; marking: string; condition: number; typeId: string }>;
-  payloads: Array<{ id: number; name: string; kind: string }>;
+  pilots: Array<{
+    id: string; name: string; rankId: string; skill: number; fatigue: number;
+    sorties: number; victories: number; groundVictories: number;
+    missionSuccesses: number; careerPoints: number; equipmentMerit: number; isAce: boolean;
+    flightPosition: FlightPosition; isPlayerPersona: boolean;
+  }>;
+  aircraft: Array<{
+    id: string; marking: string; condition: number; typeId: string;
+    typeName: string; meritRequired: number;
+  }>;
+  payloadsByType: Record<string, Array<{
+    id: number; name: string; kind: string; meritRequired: number;
+  }>>;
+  requestedPayloadKind: string;
 }
 
 const STEPS = ["Situation", "Orders", "Route", "Crew & Loadout", "Briefing", "Export", "Fly"];
+
+function payloadKindCompatible(actual: string, requested: string): boolean {
+  if (requested === "mixed") return ["mixed", "rockets", "bombs"].includes(actual);
+  if (requested === "rockets") return ["rockets", "mixed"].includes(actual);
+  if (requested === "bombs") return ["bombs", "mixed"].includes(actual);
+  return actual === requested;
+}
 
 export function MissionTab() {
   const shell = useContext(ShellCtx);
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState<MissionDraft | null>(shell.dash?.draft ?? null);
-  const [templates, setTemplates] = useState<Array<{ id: string; name: string; kind: string }>>([]);
+  const [templates, setTemplates] = useState<Array<{
+    id: string; name: string; kind: string; requestable: boolean;
+  }>>([]);
   const [crewOpts, setCrewOpts] = useState<CrewOpts | null>(null);
   const [issues, setIssues] = useState<ValidationIssue[] | null>(null);
   const [exported, setExported] = useState<ExportResult | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [force, setForce] = useState("");
-  const [rerolls, setRerolls] = useState(0);
+  const [requestedTemplate, setRequestedTemplate] = useState("");
 
   useEffect(() => { void call<typeof templates>("mission.templates").then(setTemplates).catch(() => {}); }, []);
   useEffect(() => { setDraft(shell.dash?.draft ?? null); }, [shell.dash]);
@@ -49,11 +69,19 @@ export function MissionTab() {
     try { await fn(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
 
+  const permissions = shell.dash?.missionPermissions;
+  const canEdit = permissions?.canEdit ?? false;
+  const canRequest = permissions?.canRequest ?? false;
+  const isCommander = permissions?.authority === "squadron_command";
+
   const generate = wrap(async () => {
-    const next = rerolls + (draft ? 1 : 0);
-    setRerolls(next);
-    const d = await call<MissionDraft>("mission.generate", { forceTemplateId: force || undefined, reroll: next });
-    setDraft(d); setExported(null); setIssues(null);
+    const d = await call<MissionDraft>("mission.generate", {
+      requestedTemplateId: canRequest && requestedTemplate ? requestedTemplate : undefined
+    });
+    setDraft(d);
+    setCrewOpts(null);
+    setExported(null);
+    setIssues(null);
     await shell.reload();
     setStep(1);
   });
@@ -67,7 +95,9 @@ export function MissionTab() {
 
   const doExport = wrap(async () => {
     if (!draft) return;
-    await call<MissionDraft>("mission.updatePlan", { missionId: draft.id, plan: draft.plan });
+    if (canEdit) {
+      await call<MissionDraft>("mission.updatePlan", { missionId: draft.id, plan: draft.plan });
+    }
     const out = await call<{ issues: ValidationIssue[]; exported: ExportResult | null }>("mission.export", { missionId: draft.id });
     setIssues(out.issues);
     setExported(out.exported);
@@ -76,7 +106,7 @@ export function MissionTab() {
   });
 
   const setPlan = (mut: (p: MissionDraft["plan"]) => void) => {
-    if (!draft) return;
+    if (!draft || !canEdit) return;
     const next = { ...draft, plan: structuredClone(draft.plan) };
     mut(next.plan);
     setDraft(next);
@@ -86,6 +116,12 @@ export function MissionTab() {
   if (!dash) return null;
   const units = dash.camp.prefs.unitSystem;
   const imperial = units === "imperial";
+  const requestableTemplates = templates.filter((template) => template.requestable);
+  const authorizedPayloads = (typeId: string, merit: number) =>
+    (crewOpts?.payloadsByType[typeId] ?? []).filter((payload) =>
+      payload.meritRequired <= merit &&
+      payloadKindCompatible(payload.kind, crewOpts?.requestedPayloadKind ?? "guns")
+    );
   const board = dash.boards.find((b) => b.squadron.id === (draft?.squadronId ?? dash.boards[0]?.squadron.id));
   const homePopulation = draft?.plan.airfieldPopulations?.find(
     (field) => field.airfieldId === draft.plan.homeField.id
@@ -124,14 +160,20 @@ export function MissionTab() {
               </div>
             ) : <span className="dim">No squadron.</span>}
             <div className="btnrow" style={{ marginTop: 12 }}>
-              <button className="btn primary" onClick={() => setStep(1)}>Request orders</button>
+              <button className="btn primary" onClick={() => setStep(1)}>
+                {canRequest ? "Open operations board" : "Report for orders"}
+              </button>
             </div>
           </Panel>
-          <Panel title="How the day is decided">
+          <Panel title={flightPositionLabel(permissions?.position ?? "wingman")}>
             <p className="dim small">
-              Orders weigh your unit's role, the state of the front, the weather, serviceable aircraft and pilot
-              fatigue. You will see the reasoning, and you can override the mission type or reroll before anything
-              is written to the game.
+              {permissions?.authority === "orders_only"
+                ? "Operations assigns your sortie. Earn an element or flight appointment before requesting a mission profile."
+                : permissions?.authority === "limited_request"
+                  ? "You may submit a limited mission request. Operations can deny it when weather, supplies, or current priorities intervene."
+                  : permissions?.authority === "flight_request"
+                    ? "You may request any role-compatible profile. Operations still makes the final assignment."
+                    : "Squadron command may select any available profile and alter the route, crew, aircraft, and authorized loadouts."}
             </p>
           </Panel>
         </div>
@@ -165,12 +207,32 @@ export function MissionTab() {
               </div>
             )}
             <div className="btnrow" style={{ marginTop: 12 }}>
-              <select style={{ width: 260 }} value={force} onChange={(e) => setForce(e.target.value)}>
-                <option value="">Staff's choice (recommended)</option>
-                {templates.map((t) => <option key={t.id} value={t.id}>Request: {t.name}</option>)}
-              </select>
-              <button className="btn primary" onClick={generate} disabled={busy}>{draft ? "Reroll orders" : "Request orders"}</button>
-              {draft && <button className="btn" onClick={() => setStep(2)}>Accept & plan route</button>}
+              {canRequest && (
+                <select
+                  style={{ width: 280 }}
+                  value={requestedTemplate}
+                  onChange={(event) => setRequestedTemplate(event.target.value)}
+                >
+                  <option value="">{isCommander ? "Operations recommendation" : "No specific request"}</option>
+                  {requestableTemplates.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {isCommander ? "Select" : "Request"}: {template.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {(!draft || canRequest) && (
+                <button className="btn primary" onClick={generate} disabled={busy}>
+                  {draft
+                    ? isCommander ? "Issue new orders" : "Submit another request"
+                    : isCommander ? "Issue orders" : canRequest ? "Submit request" : "Receive orders"}
+                </button>
+              )}
+              {draft && (
+                <button className="btn" onClick={() => setStep(2)}>
+                  {canEdit ? "Accept & plan route" : "Acknowledge & review route"}
+                </button>
+              )}
             </div>
           </Panel>
           <Panel title="Why this mission">
@@ -192,7 +254,14 @@ export function MissionTab() {
 
       {step === 2 && draft && (
         <div>
-          <Panel title="Route" right={<button className="btn sm" onClick={() => shell.go("map")}>Open tactical map to drag waypoints</button>}>
+          <Panel
+            title="Route"
+            right={
+              <button className="btn sm" onClick={() => shell.go("map")}>
+                {canEdit ? "Open tactical map editor" : "Open tactical map"}
+              </button>
+            }
+          >
             <table className="grid">
               <thead><tr><th>#</th><th>Leg</th><th>Alt ({imperial ? "ft" : "m"})</th><th>Speed ({imperial ? "mph" : "km/h"})</th><th></th></tr></thead>
               <tbody>
@@ -203,15 +272,17 @@ export function MissionTab() {
                     <td style={{ width: 110 }}>
                       <input type="number" value={Math.round(altitudeToDisplay(w.altM, units))}
                         min={imperial ? 300 : 100} max={imperial ? 30000 : 9000} step={imperial ? 100 : 50}
+                        disabled={!canEdit}
                         onChange={(e) => setPlan((p) => { p.waypoints[i].altM = Math.round(altitudeFromDisplay(Number(e.target.value), units)); })} />
                     </td>
                     <td style={{ width: 110 }}>
                       <input type="number" value={Math.round(speedToDisplay(w.speedKph, units))}
                         min={imperial ? 90 : 150} max={imperial ? 400 : 650} step={imperial ? 5 : 10}
+                        disabled={!canEdit}
                         onChange={(e) => setPlan((p) => { p.waypoints[i].speedKph = Math.round(speedFromDisplay(Number(e.target.value), units)); })} />
                     </td>
                     <td>
-                      {w.action !== "start" && w.action !== "land" && draft.plan.waypoints.length > 3 && (
+                      {canEdit && w.action !== "start" && w.action !== "land" && draft.plan.waypoints.length > 3 && (
                         <button className="btn sm ghost" onClick={() => setPlan((p) => { p.waypoints.splice(i, 1); })}>remove</button>
                       )}
                     </td>
@@ -220,12 +291,18 @@ export function MissionTab() {
               </tbody>
             </table>
             <div className="btnrow" style={{ marginTop: 10 }}>
-              <button className="btn" onClick={savePlan} disabled={busy}>Save route</button>
-              <button className="btn primary" onClick={async () => { await savePlan(); setStep(3); }} disabled={busy}>Save & assign crew</button>
-              <label className="checkline small dim" style={{ marginLeft: 12 }}>
-                <input type="checkbox" checked={draft.plan.airStart}
-                  onChange={(e) => setPlan((p) => { p.airStart = e.target.checked; })} /> Air start (recommended)
-              </label>
+              {canEdit ? (
+                <>
+                  <button className="btn" onClick={savePlan} disabled={busy}>Save route</button>
+                  <button className="btn primary" onClick={async () => { await savePlan(); setStep(3); }} disabled={busy}>Save & assign crew</button>
+                  <label className="checkline small dim" style={{ marginLeft: 12 }}>
+                    <input type="checkbox" checked={draft.plan.airStart}
+                      onChange={(e) => setPlan((p) => { p.airStart = e.target.checked; })} /> Air start
+                  </label>
+                </>
+              ) : (
+                <button className="btn primary" onClick={() => setStep(3)}>Review assigned crew</button>
+              )}
             </div>
           </Panel>
         </div>
@@ -236,70 +313,194 @@ export function MissionTab() {
           {!crewOpts ? <span className="dim">Loading roster…</span> : (
             <div>
               <table className="grid">
-                <thead><tr><th>Seat</th><th>Pilot</th><th>Aircraft</th><th>Player</th><th></th></tr></thead>
+                <thead><tr><th>Seat</th><th>Role</th><th>Pilot</th><th>Aircraft</th><th>Loadout</th><th>Player</th><th></th></tr></thead>
                 <tbody>
-                  {draft.plan.crew.map((c, i) => (
-                    <tr key={i}>
-                      <td className="mono">{i + 1}</td>
-                      <td>
-                        <select value={c.pilotId} onChange={(e) => setPlan((p) => {
-                          const pl = crewOpts.pilots.find((x) => x.id === e.target.value)!;
-                          p.crew[i].pilotId = pl.id; p.crew[i].pilotName = pl.name;
-                        })}>
-                          {crewOpts.pilots.map((pl) => (
-                            <option key={pl.id} value={pl.id}
-                              disabled={draft.plan.crew.some((cc, j) => j !== i && cc.pilotId === pl.id)}>
-                              {pl.name} · skill {pct(pl.skill)} · fatigue {pct(pl.fatigue)}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td>
-                        <select value={c.aircraftId} onChange={(e) => setPlan((p) => {
-                          const ac = crewOpts.aircraft.find((x) => x.id === e.target.value)!;
-                          p.crew[i].aircraftId = ac.id; p.crew[i].marking = ac.marking;
-                        })}>
-                          {crewOpts.aircraft.map((ac) => (
-                            <option key={ac.id} value={ac.id}
-                              disabled={draft.plan.crew.some((cc, j) => j !== i && cc.aircraftId === ac.id)}>
-                              "{ac.marking}" · condition {pct(ac.condition)}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td>
-                        <input type="checkbox" checked={c.isPlayerSeat}
-                          onChange={() => setPlan((p) => { p.crew.forEach((cc, j) => cc.isPlayerSeat = j === i); })} />
-                      </td>
-                      <td>
-                        {draft.plan.crew.length > 1 && (
-                          <button className="btn sm ghost" onClick={() => setPlan((p) => { p.crew.splice(i, 1); })}>remove</button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                  {draft.plan.crew.map((slot, index) => {
+                    const pilot = crewOpts.pilots.find((candidate) => candidate.id === slot.pilotId);
+                    const aircraft = crewOpts.aircraft.find((candidate) => candidate.id === slot.aircraftId);
+                    const typeId = slot.aircraftTypeId ?? aircraft?.typeId ?? draft.plan.aircraftTypeId;
+                    const payloads = authorizedPayloads(typeId, pilot?.equipmentMerit ?? 0);
+                    return (
+                      <tr key={index}>
+                        <td className="mono">{index + 1}</td>
+                        <td className="small">{index === 0 ? "Flight lead" : index === 2 ? "Element lead" : "Wingman"}</td>
+                        <td>
+                          <select disabled={!canEdit} value={slot.pilotId} onChange={(event) => setPlan((plan) => {
+                            const selectedPilot = crewOpts.pilots.find((candidate) => candidate.id === event.target.value)!;
+                            const usedAircraft = new Set(
+                              plan.crew.filter((_, crewIndex) => crewIndex !== index).map((crewSlot) => crewSlot.aircraftId)
+                            );
+                            let selectedAircraft = crewOpts.aircraft.find((candidate) => candidate.id === plan.crew[index].aircraftId);
+                            if (
+                              !selectedAircraft ||
+                              selectedAircraft.meritRequired > selectedPilot.equipmentMerit ||
+                              authorizedPayloads(
+                                selectedAircraft.typeId,
+                                selectedPilot.equipmentMerit
+                              ).length === 0
+                            ) {
+                              selectedAircraft = crewOpts.aircraft.find((candidate) =>
+                                !usedAircraft.has(candidate.id) &&
+                                candidate.meritRequired <= selectedPilot.equipmentMerit &&
+                                authorizedPayloads(
+                                  candidate.typeId,
+                                  selectedPilot.equipmentMerit
+                                ).length > 0
+                              );
+                            }
+                            plan.crew[index].pilotId = selectedPilot.id;
+                            plan.crew[index].pilotName = selectedPilot.name;
+                            plan.crew[index].flightPosition = selectedPilot.flightPosition;
+                            if (selectedAircraft) {
+                              plan.crew[index].aircraftId = selectedAircraft.id;
+                              plan.crew[index].aircraftTypeId = selectedAircraft.typeId;
+                              plan.crew[index].marking = selectedAircraft.marking;
+                              const choices = authorizedPayloads(selectedAircraft.typeId, selectedPilot.equipmentMerit);
+                              if (!choices.some((payload) => payload.id === plan.crew[index].payloadId)) {
+                                plan.crew[index].payloadId = choices[0]?.id ?? 0;
+                              }
+                            }
+                          })}>
+                            {crewOpts.pilots.map((candidate) => {
+                              const usedAircraft = new Set(
+                                draft.plan.crew
+                                  .filter((_, crewIndex) => crewIndex !== index)
+                                  .map((crewSlot) => crewSlot.aircraftId)
+                              );
+                              const hasAuthorizedAircraft = crewOpts.aircraft.some((aircraftOption) =>
+                                !usedAircraft.has(aircraftOption.id) &&
+                                aircraftOption.meritRequired <= candidate.equipmentMerit &&
+                                authorizedPayloads(
+                                  aircraftOption.typeId,
+                                  candidate.equipmentMerit
+                                ).length > 0
+                              );
+                              const alreadyAssigned = draft.plan.crew.some((crewSlot, crewIndex) =>
+                                crewIndex !== index && crewSlot.pilotId === candidate.id
+                              );
+                              return (
+                                <option
+                                  key={candidate.id}
+                                  value={candidate.id}
+                                  disabled={alreadyAssigned || !hasAuthorizedAircraft}
+                                >
+                                  {candidate.name}{candidate.isAce ? " · ACE" : ""} · {flightPositionLabel(candidate.flightPosition)} · merit {candidate.equipmentMerit}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </td>
+                        <td>
+                          <select disabled={!canEdit} value={slot.aircraftId} onChange={(event) => setPlan((plan) => {
+                            const selectedAircraft = crewOpts.aircraft.find((candidate) => candidate.id === event.target.value)!;
+                            const selectedPilot = crewOpts.pilots.find((candidate) => candidate.id === plan.crew[index].pilotId)!;
+                            plan.crew[index].aircraftId = selectedAircraft.id;
+                            plan.crew[index].aircraftTypeId = selectedAircraft.typeId;
+                            plan.crew[index].marking = selectedAircraft.marking;
+                            const choices = authorizedPayloads(selectedAircraft.typeId, selectedPilot.equipmentMerit);
+                            if (!choices.some((payload) => payload.id === plan.crew[index].payloadId)) {
+                              plan.crew[index].payloadId = choices[0]?.id ?? 0;
+                            }
+                          })}>
+                            {crewOpts.aircraft.map((candidate) => (
+                              <option key={candidate.id} value={candidate.id}
+                                disabled={
+                                  candidate.meritRequired > (pilot?.equipmentMerit ?? 0) ||
+                                  authorizedPayloads(
+                                    candidate.typeId,
+                                    pilot?.equipmentMerit ?? 0
+                                  ).length === 0 ||
+                                  draft.plan.crew.some((crewSlot, crewIndex) =>
+                                    crewIndex !== index && crewSlot.aircraftId === candidate.id
+                                  )
+                                }>
+                                {candidate.typeName} "{candidate.marking}" · condition {pct(candidate.condition)}
+                                {candidate.meritRequired ? ` · merit ${candidate.meritRequired}` : ""}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td>
+                          <select
+                            disabled={!canEdit}
+                            value={slot.payloadId}
+                            onChange={(event) => setPlan((plan) => {
+                              plan.crew[index].payloadId = Number(event.target.value);
+                            })}
+                          >
+                            {payloads.map((payload) => (
+                              <option key={payload.id} value={payload.id}>
+                                {payload.name}{payload.meritRequired ? ` · merit ${payload.meritRequired}` : ""}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td>
+                          <input type="checkbox" disabled={!canEdit} checked={slot.isPlayerSeat}
+                            onChange={() => setPlan((plan) => {
+                              plan.crew.forEach((crewSlot, crewIndex) => {
+                                crewSlot.isPlayerSeat = crewIndex === index;
+                              });
+                            })} />
+                        </td>
+                        <td>
+                          {canEdit && draft.plan.crew.length > 1 && (
+                            <button className="btn sm ghost" onClick={() => setPlan((plan) => {
+                              plan.crew.splice(index, 1);
+                            })}>remove</button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
               <div className="btnrow" style={{ marginTop: 10 }}>
-                {draft.plan.crew.length < Math.min(crewOpts.pilots.length, crewOpts.aircraft.length, 8) && (
-                  <button className="btn sm" onClick={() => setPlan((p) => {
-                    const usedP = new Set(p.crew.map((c) => c.pilotId));
-                    const usedA = new Set(p.crew.map((c) => c.aircraftId));
-                    const pl = crewOpts.pilots.find((x) => !usedP.has(x.id));
-                    const ac = crewOpts.aircraft.find((x) => !usedA.has(x.id));
-                    if (pl && ac) p.crew.push({ pilotId: pl.id, pilotName: pl.name, aircraftId: ac.id, marking: ac.marking, payloadId: p.crew[0]?.payloadId ?? crewOpts.payloads[0]?.id ?? 0, isPlayerSeat: false });
+                {canEdit && draft.plan.crew.length < Math.min(crewOpts.pilots.length, crewOpts.aircraft.length, 8) && (
+                  <button className="btn sm" onClick={() => setPlan((plan) => {
+                    const usedPilots = new Set(plan.crew.map((slot) => slot.pilotId));
+                    const usedAircraft = new Set(plan.crew.map((slot) => slot.aircraftId));
+                    const pair = crewOpts.pilots
+                      .filter((candidate) => !usedPilots.has(candidate.id))
+                      .map((pilotOption) => ({
+                        pilotOption,
+                        aircraftOption: crewOpts.aircraft.find((candidate) =>
+                          !usedAircraft.has(candidate.id) &&
+                          candidate.meritRequired <= pilotOption.equipmentMerit &&
+                          authorizedPayloads(
+                            candidate.typeId,
+                            pilotOption.equipmentMerit
+                          ).length > 0
+                        )
+                      }))
+                      .find((candidate) => candidate.aircraftOption);
+                    if (pair?.aircraftOption) {
+                      const payload = authorizedPayloads(
+                        pair.aircraftOption.typeId,
+                        pair.pilotOption.equipmentMerit
+                      )[0];
+                      plan.crew.push({
+                        pilotId: pair.pilotOption.id,
+                        pilotName: pair.pilotOption.name,
+                        aircraftId: pair.aircraftOption.id,
+                        aircraftTypeId: pair.aircraftOption.typeId,
+                        marking: pair.aircraftOption.marking,
+                        payloadId: payload?.id ?? 0,
+                        isPlayerSeat: false,
+                        flightPosition: pair.pilotOption.flightPosition
+                      });
+                    }
                   })}>Add wingman</button>
                 )}
-                <label className="f" style={{ margin: 0, minWidth: 260 }}>
-                  <span>Flight payload</span>
-                  <select value={draft.plan.crew[0]?.payloadId ?? 0}
-                    onChange={(e) => setPlan((p) => { p.crew.forEach((c) => c.payloadId = Number(e.target.value)); })}>
-                    {crewOpts.payloads.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}
-                  </select>
-                </label>
               </div>
               <div className="btnrow" style={{ marginTop: 12 }}>
-                <button className="btn primary" onClick={async () => { await savePlan(); setStep(4); }} disabled={busy}>Save & review briefing</button>
+                <button
+                  className="btn primary"
+                  onClick={canEdit ? async () => { await savePlan(); setStep(4); } : () => setStep(4)}
+                  disabled={busy}
+                >
+                  {canEdit ? "Save & review briefing" : "Review briefing"}
+                </button>
               </div>
             </div>
           )}

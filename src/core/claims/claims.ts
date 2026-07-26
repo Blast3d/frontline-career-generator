@@ -9,7 +9,7 @@ import { newId } from "../util/id.js";
  *    base 0.45
  *    +0.35 if the combat log verified the kill (AType:3 with the claimant as attacker)
  *    +0.15 if at least one other flight member survived to witness
- *    -0.30 for every claim beyond the log-verified count (over-claiming)
+ *    -0.30 for each earlier unverified claim by the same pilot (over-claiming)
  *  clamped to [0.03, 0.98]; ground claims are easier to verify (+0.1). */
 
 export interface ClaimInput {
@@ -25,14 +25,20 @@ export interface AdjudicatedClaim extends ClaimInput {
   notes: string;
 }
 
+export type ClaimWitnesses = number | ((claim: ClaimInput) => number);
+
 export function adjudicateClaims(
   claims: ClaimInput[],
-  witnesses: number,
+  witnesses: ClaimWitnesses,
   rng: Rng
 ): AdjudicatedClaim[] {
   const out: AdjudicatedClaim[] = [];
   const overclaimCount = new Map<string, number>();
   for (const c of claims) {
+    const witnessCount = Math.max(
+      0,
+      typeof witnesses === "function" ? witnesses(c) : witnesses
+    );
     let p = 0.45;
     const notes: string[] = [];
     if (c.logVerified) {
@@ -44,9 +50,9 @@ export function adjudicateClaims(
       overclaimCount.set(c.pilotId, prior + 1);
       if (prior > 0) notes.push("no corroboration for repeated claim");
     }
-    if (witnesses > 0) {
+    if (witnessCount > 0) {
       p += 0.15;
-      notes.push(`${witnesses} witness${witnesses > 1 ? "es" : ""} in the flight`);
+      notes.push(`${witnessCount} witness${witnessCount > 1 ? "es" : ""} in the flight`);
     } else {
       notes.push("no surviving witnesses");
     }
@@ -73,8 +79,8 @@ export function persistClaims(db: Db, campaignId: string, missionId: string, cla
     if (c.status === "confirmed") {
       db.run(
         c.kind === "air"
-          ? "UPDATE pilots SET victories = victories + 1 WHERE id=?"
-          : "UPDATE pilots SET ground_victories = ground_victories + 1 WHERE id=?",
+          ? "UPDATE pilots SET victories=victories+1, career_points=career_points+5 WHERE id=?"
+          : "UPDATE pilots SET ground_victories=ground_victories+1, career_points=career_points+1 WHERE id=?",
         [c.pilotId]
       );
     } else {

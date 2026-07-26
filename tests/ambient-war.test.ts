@@ -26,6 +26,8 @@ async function campaign(world: World, seed = 881): Promise<{ db: Db; id: string 
     squadronId: "us_352fg",
     seed
   });
+  // Ambient-layer tests force profiles that require the advanced Mustang and bomb authorization.
+  db.run("UPDATE pilots SET career_points=30 WHERE campaign_id=? AND is_player=1", [id]);
   return { db, id };
 }
 
@@ -121,7 +123,7 @@ describe("ambient war layer", () => {
     expect(draft.briefing).toContain(`${smokeColumns.length} smoke columns`);
   });
 
-  it("moves persistent ambient convoys from verified road anchors with shipped truck assets", async () => {
+  it("moves categorized logistics, personnel, and armored columns with mobile AA", async () => {
     const { db, id } = await campaign(world, 886);
     const draft = findDraft(
       db,
@@ -135,19 +137,36 @@ describe("ambient war layer", () => {
 
     expect(convoyIds.size).toBeGreaterThanOrEqual(1);
     expect(convoyIds.size).toBeLessThanOrEqual(3);
-    expect(convoyObjects.every((object) => object.movement?.speed === 10)).toBe(true);
     expect(convoyObjects.every((object) => distToPolyline(object, route).d < 11000)).toBe(true);
-    expect(new Set(convoyObjects.map((object) => object.vehicleTypeId)).size).toBeLessThanOrEqual(2);
-    expect(convoyObjects.every((object) =>
-      object.side === "allied"
-        ? object.vehicleTypeId === "us_cckw"
-        : object.vehicleTypeId === "opel_blitz"
-    )).toBe(true);
+    expect(new Set(convoyObjects.map((object) => object.movement?.category)))
+      .toContain("armored_detachment");
 
     for (const convoyId of convoyIds) {
       const members = convoyObjects.filter((object) => object.movement?.convoyId === convoyId);
-      expect(members.length).toBeGreaterThanOrEqual(3);
-      expect(members.length).toBeLessThanOrEqual(5);
+      const category = members[0].movement?.category;
+      const kinds = members.map((object) =>
+        world.ds.vehicles.find((vehicle) => vehicle.id === object.vehicleTypeId)!.kind
+      );
+      expect(members.length).toBeGreaterThanOrEqual(5);
+      expect(members.length).toBeLessThanOrEqual(9);
+      expect(kinds).toContain("truck");
+      expect(kinds).toContain("aaa");
+      expect(members.every((object) =>
+        object.movement?.speed === (
+          category === "armored_detachment" ? 8 :
+          category === "personnel" ? 12 : 10
+        )
+      )).toBe(true);
+      if (category === "armored_detachment") {
+        expect(kinds.filter((kind) => kind === "armor").length).toBeGreaterThanOrEqual(5);
+        expect(members
+          .filter((object) =>
+            world.ds.vehicles.find((vehicle) => vehicle.id === object.vehicleTypeId)!.kind === "armor"
+          )
+          .every((object) =>
+            object.vehicleTypeId === (object.side === "allied" ? "us_m4a3" : "ger_pziv_h")
+          )).toBe(true);
+      }
       expect(members.map((object) => object.movement?.formationPosition)).toEqual(
         members.map((_, index) => index)
       );
@@ -155,19 +174,31 @@ describe("ambient war layer", () => {
 
     const cckw = world.ds.vehicles.find((vehicle) => vehicle.id === "us_cckw")!;
     const opel = world.ds.vehicles.find((vehicle) => vehicle.id === "opel_blitz")!;
+    const m4a3 = world.ds.vehicles.find((vehicle) => vehicle.id === "us_m4a3")!;
+    const panzerIv = world.ds.vehicles.find((vehicle) => vehicle.id === "ger_pziv_h")!;
+    const mobelwagen = world.ds.vehicles.find((vehicle) => vehicle.id === "axis_mobelwagen")!;
     expect(cckw.script).toBe("LuaScripts\\WorldObjects\\Vehicles\\GMC-CCKW.txt");
     expect(cckw.model).toBe("graphics\\vehicles\\GMC-CCKW\\GMC-CCKW.mgm");
     expect(opel.script).toBe("LuaScripts\\WorldObjects\\Vehicles\\Opel-Blitz.txt");
     expect(opel.model).toBe("graphics\\vehicles\\Opel\\Opel-Blitz.mgm");
+    expect(m4a3.script).toBe("LuaScripts\\WorldObjects\\Vehicles\\M4A3.txt");
+    expect(m4a3.model).toBe("graphics\\vehicles\\M4A3\\M4A3.mgm");
+    expect(panzerIv.script).toBe("LuaScripts\\WorldObjects\\Vehicles\\PzIV-H.txt");
+    expect(panzerIv.model).toBe("graphics\\vehicles\\PzIV-H\\PzIV-H.mgm");
+    expect(mobelwagen.script).toBe("LuaScripts\\WorldObjects\\Vehicles\\PzIV-Mobelwagen.txt");
+    expect(mobelwagen.model).toBe("graphics\\vehicles\\PzIV-Mobelwagen\\PzIV-Mobelwagen.mgm");
 
     const text = previewMissionText(world, draft, "rheinland");
     const built = buildMissionFile(world, draft.plan, "rheinland", "Convoy Map Test", draft.briefing);
     expect(text).toContain("MCU_CMD_Formation");
     expect(text).toContain("FormationType = 4;");
     expect(text).toContain("FormationDensity = 1;");
-    expect(built.lcStrings).toContain("MOVING ROAD CONVOY");
+    expect(built.lcStrings).toContain("MOVING ARMORED BATTALION DETACHMENT");
     expect(text).toContain('Script = "LuaScripts\\WorldObjects\\Vehicles\\');
-    expect(text).toMatch(/Name = "GMC CCKW truck ambient_convoy"|Name = "Opel Blitz truck ambient_convoy"/);
+    expect(text).toMatch(/Name = "(?:GMC CCKW|Opel Blitz) truck ambient_convoy"/);
+    expect(text).toContain("mobile AA destination defense");
+    expect(text).toContain("AttackArea = 6500;");
+    expect(draft.briefing).toContain("armored battalion detachment");
     const convoyVehicleBlocks = (text.match(/^Vehicle\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [])
       .filter((block) => block.includes("ambient_convoy"));
     expect(convoyVehicleBlocks.length).toBe(convoyObjects.length);
@@ -413,6 +444,19 @@ describe("ambient war layer", () => {
     expect(new Set(defenses.map((object) => object.defenseId))).toEqual(
       new Set(populations.map((field) => field.airfieldId))
     );
+    for (const population of populations) {
+      const fieldDefenses = defenses.filter((object) => object.defenseId === population.airfieldId);
+      const lightIds = population.side === "allied"
+        ? ["us_m16"]
+        : ["axis_mobelwagen"];
+      const mediumIds = population.side === "allied"
+        ? ["us_bofors"]
+        : ["flak37"];
+      expect(fieldDefenses.some((object) => lightIds.includes(object.vehicleTypeId))).toBe(true);
+      if (fieldDefenses.length >= 2) {
+        expect(fieldDefenses.some((object) => mediumIds.includes(object.vehicleTypeId))).toBe(true);
+      }
+    }
     expect(draft.plan.frontLine).toHaveLength(world.frontLine("rheinland", draft.plan.date).length);
 
     const built = buildMissionFile(
@@ -450,14 +494,20 @@ describe("ambient war layer", () => {
     expect(text).toContain('Name = "Y-29 Asch searchlight";');
     expect(text).toContain('Script = "LuaScripts\\WorldObjects\\Vehicles\\searchlightus.txt";');
     expect(text).toContain('Model = "graphics\\artillery\\searchlightus\\searchlightus.mgm";');
-    expect(text).toContain('Name = "Y-29 Asch refuel rearm service";');
+    expect(text).toContain('Name = "Y-29 Asch repair rearm refuel service";');
+    expect(text.match(/RepairFriendlies = 1;/g)).toHaveLength(1);
     expect(text.match(/RearmFriendlies = 1;/g)).toHaveLength(1);
     expect(text.match(/RefuelFriendlies = 1;/g)).toHaveLength(1);
-    expect(text).toContain("MaintenanceRadius = 75;");
+    expect(text).toContain("MaintenanceRadius = 300;");
     expect(text).toContain('Name = "Y-29 Asch air defense";');
     expect(text).toContain('Name = "B-78 Eindhoven air defense";');
     expect(text).toContain('Script = "LuaScripts\\WorldObjects\\Vehicles\\BoforsL60.txt";');
     expect(text).toContain('Model = "graphics\\Artillery\\BoforsL60\\BoforsL60.mgm";');
+    expect(text).toContain(
+      'Script = "LuaScripts\\WorldObjects\\Vehicles\\PzIV-Mobelwagen.txt";'
+    );
+    expect(text).toContain("AttackAir = 1;");
+    expect(text).toContain("Time = 59940;");
     expect(text).not.toContain('WorldObjects\\vehicles\\bofors.txt');
     expect(text).not.toContain('WorldObjects\\vehicles\\flak38.txt');
 
@@ -487,7 +537,7 @@ describe("ambient war layer", () => {
       homePopulation.staticAircraft.length
     );
 
-    expect(built.lcStrings).toContain('FIELD SERVICE | REARM / REFUEL');
+    expect(built.lcStrings).toContain('FIELD SERVICE | REPAIR / REHEAL / REARM / REFUEL');
     expect(built.lcStrings).toContain('FRIENDLY EDGE | CONTESTED FRONT');
     expect(built.lcStrings).toContain('ENEMY EDGE | CONTESTED FRONT');
     expect(built.lcStrings).toContain('ACTIVE GROUND BATTLE');

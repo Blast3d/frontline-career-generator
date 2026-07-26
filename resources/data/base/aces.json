@@ -1,79 +1,98 @@
 [
   {
-    "id": "ace_v_orlov",
-    "name": "V. Orlov",
-    "squadronId": "vvs_512iap",
-    "victoriesAtStart": 9,
-    "skill": 0.82
-  },
-  {
-    "id": "ace_p_grachev",
-    "name": "P. Grachev",
+    "id": "hist_ivan_balyuk",
+    "name": "Ivan Balyuk",
     "squadronId": "vvs_237iap",
-    "victoriesAtStart": 6,
-    "skill": 0.76
+    "victoriesAtStart": 8,
+    "skill": 0.84,
+    "activeFrom": "1942-11-01",
+    "note": "237 IAP squadron commander; credited here with the eight individual victories recorded through 1 November 1942.",
+    "sourceUrl": "https://www.livelib.ru/book/81923/readpart-asy-velikoj-otechestvennoj-samye-rezultativnye-letchiki-19411945-gg-mihail-bykov/~47"
   },
   {
-    "id": "ace_h_brandt",
-    "name": "H. Brandt",
+    "id": "hist_valentin_makarov",
+    "name": "Valentin Makarov",
+    "squadronId": "vvs_512iap",
+    "victoriesAtStart": 10,
+    "skill": 0.88,
+    "activeFrom": "1942-11-01",
+    "note": "512 IAP squadron commander; the source's dated ledger records his tenth individual victory on 25 October 1942.",
+    "sourceUrl": "https://airaces.narod.ru/all2/makarov.htm"
+  },
+  {
+    "id": "hist_helmut_bennemann",
+    "name": "Helmut Bennemann",
     "squadronId": "lw_jg52_i",
-    "victoriesAtStart": 34,
-    "skill": 0.9
+    "victoriesAtStart": 61,
+    "skill": 0.91,
+    "activeFrom": "1942-11-01",
+    "activeTo": "1942-11-05",
+    "statusAfter": "transferred",
+    "note": "I./JG 52 withdrew from the Stalingrad sector after handing over its aircraft on 5 November 1942.",
+    "sourceUrl": "https://www.jg52.net/geschichte/traditionsgeschichte-der-i-jagdgeschwader-52/"
   },
   {
-    "id": "ace_k_vogel",
-    "name": "K. Vogel",
-    "squadronId": "lw_jg3_ii",
-    "victoriesAtStart": 21,
-    "skill": 0.85
-  },
-  {
-    "id": "ace_us_whitmore",
-    "name": "D. Whitmore",
+    "id": "hist_george_preddy",
+    "name": "George E. Preddy Jr.",
     "squadronId": "us_352fg",
-    "victoriesAtStart": 11,
-    "skill": 0.86
+    "victoriesAtStart": 25,
+    "skill": 0.96,
+    "activeFrom": "1944-12-15",
+    "activeTo": "1944-12-25",
+    "statusAfter": "kia",
+    "note": "Preddy was killed by friendly anti-aircraft fire during the Battle of the Bulge on 25 December 1944.",
+    "sourceUrl": "https://www.si.edu/object/archives/sova-nasm-1993-0066"
   },
   {
-    "id": "ace_us_callahan",
-    "name": "R. Callahan",
-    "squadronId": "us_366fg",
-    "victoriesAtStart": 6,
-    "skill": 0.78
+    "id": "hist_john_meyer",
+    "name": "John C. Meyer",
+    "squadronId": "us_352fg",
+    "victoriesAtStart": 22,
+    "skill": 0.94,
+    "activeFrom": "1944-12-15",
+    "note": "352nd Fighter Group deputy commander; his final two World War II victories came on 1 January 1945.",
+    "sourceUrl": "https://www.afhistory.org/airpowerhistory/Air_Power_History_2013_summer.pdf"
   },
   {
-    "id": "ace_us_kowalczyk",
-    "name": "T. Kowalczyk",
-    "squadronId": "us_404fg",
-    "victoriesAtStart": 4,
-    "skill": 0.74
-  },
-  {
-    "id": "ace_us_vance",
-    "name": "E. Vance",
-    "squadronId": "us_370fg",
-    "victoriesAtStart": 5,
-    "skill": 0.75
-  },
-  {
-    "id": "ace_lw_hartwig",
-    "name": "W. Hartwig",
-    "squadronId": "lw_jg26_i",
-    "victoriesAtStart": 52,
-    "skill": 0.9
-  },
-  {
-    "id": "ace_lw_brenner",
-    "name": "K. Brenner",
-    "squadronId": "lw_jg27_ii",
-    "victoriesAtStart": 27,
-    "skill": 0.84
-  },
-  {
-    "id": "ace_us_mercer",
-    "name": "G. Mercer",
+    "id": "hist_glenn_eagleston",
+    "name": "Glenn T. Eagleston",
     "squadronId": "us_354fg",
-    "victoriesAtStart": 14,
-    "skill": 0.88
+    "victoriesAtStart": 18,
+    "skill": 0.93,
+    "activeFrom": "1944-12-15",
+    "note": "Leading ace of the 354th Fighter Group. The app's integer ledger stores 18 of his official 18.5 victories.",
+    "sourceUrl": "https://www.eielson.af.mil/About-Us/Fact-Sheets/Display/Article/3276349/354th-fighter-wing/"
+  },
+  {
+    "id": "hist_karl_borris",
+    "name": "Karl Borris",
+    "squadronId": "lw_jg26_i",
+    "victoriesAtStart": 42,
+    "skill": 0.91,
+    "activeFrom": "1944-12-15",
+    "note": "Commander of I./JG 26; his 42nd claim followed the award made for 41 victories on 25 November 1944.",
+    "sourceUrl": "https://en.wikipedia.org/wiki/Karl_Borris"
+  },
+  {
+    "id": "hist_hans_dortenmann",
+    "name": "Hans Dortenmann",
+    "squadronId": "lw_jg54_iii",
+    "victoriesAtStart": 24,
+    "skill": 0.89,
+    "activeFrom": "1944-12-15",
+    "note": "12./JG 54 pilot; his 25th recorded victory was claimed on 29 December 1944.",
+    "sourceUrl": "https://en.wikipedia.org/wiki/Hans_Dortenmann"
+  },
+  {
+    "id": "hist_robert_weiss",
+    "name": "Robert Wei\u00df",
+    "squadronId": "lw_jg54_iii",
+    "victoriesAtStart": 119,
+    "skill": 0.97,
+    "activeFrom": "1944-12-15",
+    "activeTo": "1944-12-29",
+    "statusAfter": "kia",
+    "note": "Commander of III./JG 54; killed in action near Lengerich on 29 December 1944.",
+    "sourceUrl": "https://en.wikipedia.org/wiki/Robert_Wei%C3%9F_%28pilot%29"
   }
 ]

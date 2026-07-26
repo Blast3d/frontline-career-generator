@@ -41,8 +41,13 @@ export function validatePlan(
     }
   };
 
-  const type = world.aircraftType(plan.aircraftTypeId);
-  need(type.contentPack, `Player aircraft ${type.name}`);
+  const playerTypeIds = new Set(
+    plan.crew.map((slot) => slot.aircraftTypeId ?? plan.aircraftTypeId)
+  );
+  for (const typeId of playerTypeIds) {
+    const type = world.aircraftType(typeId);
+    need(type.contentPack, `Player aircraft ${type.name}`);
+  }
   for (const ef of plan.enemyFlights) {
     const et = world.aircraftType(ef.typeId);
     need(et.contentPack, `Enemy aircraft ${et.name}`);
@@ -99,6 +104,29 @@ export function validatePlan(
           message: `${aircraft.name} escort has an invalid cover duration or egress route point.`
         });
       }
+    }
+  }
+  if (plan.playerCover) {
+    if (!ambientFlightIds.has(plan.playerCover.targetFlightId)) {
+      issues.push({
+        level: "error",
+        code: "player-cover-target",
+        message: `Player cover assignment references missing flight "${plan.playerCover.targetFlightId}".`
+      });
+    }
+    if (
+      plan.playerCover.startWaypointIndex < 1 ||
+      plan.playerCover.startWaypointIndex >= plan.waypoints.length - 1 ||
+      plan.playerCover.resumeWaypointIndex <= plan.playerCover.startWaypointIndex ||
+      plan.playerCover.resumeWaypointIndex >= plan.waypoints.length ||
+      !Number.isFinite(plan.playerCover.durationSec) ||
+      plan.playerCover.durationSec <= 0
+    ) {
+      issues.push({
+        level: "error",
+        code: "player-cover-sequence",
+        message: "Player cover assignment has an invalid rendezvous, egress, or duration."
+      });
     }
   }
   for (const g of plan.groundObjects) {

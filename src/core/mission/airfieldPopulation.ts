@@ -38,7 +38,7 @@ export interface PreparedParkingSlot {
   z: number;
   heading: number;
   maxSize: ParkingSize;
-  source: "composition" | "apron";
+  source: "composition" | "apron" | "taxi_dispersal";
   occupiedByTypeId?: string;
 }
 
@@ -292,14 +292,15 @@ export class PreparedParkingManager {
 
 export function buildPreparedParkingSlots(field: Airfield): PreparedParkingSlot[] {
   const slots: PreparedParkingSlot[] = [];
-  const addSlot = (slot: PreparedParkingSlot) => {
-    if (!clearsAirfieldMovement(field, slot, 90, 50)) return;
+  const addSlot = (slot: PreparedParkingSlot): boolean => {
+    if (!clearsAirfieldMovement(field, slot)) return false;
     const radius = SIZE_RADIUS_M[slot.maxSize];
     if (slots.some((other) => {
       const spacing = radius + SIZE_RADIUS_M[other.maxSize];
       return Math.hypot(slot.x - other.x, slot.z - other.z) < spacing;
-    })) return;
+    })) return false;
     slots.push(slot);
+    return true;
   };
 
   for (const [anchorIndex, anchor] of (field.populationAnchors ?? []).entries()) {
@@ -327,6 +328,42 @@ export function buildPreparedParkingSlots(field: Airfield): PreparedParkingSlot[
       maxSize: slot.maxSize,
       source: "apron"
     });
+  }
+
+  let taxiSlotIndex = 0;
+  const taxiSlotLimit = 32;
+  for (const path of field.taxiPaths ?? []) {
+    for (let segmentIndex = 0; segmentIndex < path.length - 1; segmentIndex++) {
+      const start = path[segmentIndex];
+      const end = path[segmentIndex + 1];
+      const dx = end.x - start.x;
+      const dz = end.z - start.z;
+      const length = Math.hypot(dx, dz);
+      if (length < 55) continue;
+      const heading = (Math.atan2(dz, dx) * 180 / Math.PI + 360) % 360;
+      const samples = Math.max(1, Math.floor(length / 95));
+      for (let sample = 0; sample < samples; sample++) {
+        const t = (sample + 1) / (samples + 1);
+        const centerX = start.x + dx * t;
+        const centerZ = start.z + dz * t;
+        for (const side of [-1, 1]) {
+          if (taxiSlotIndex >= taxiSlotLimit) break;
+          const offsetM = 60;
+          const added = addSlot({
+            id: `${field.id}:taxi:${taxiSlotIndex}`,
+            x: centerX - (dz / length) * offsetM * side,
+            y: start.y + (end.y - start.y) * t,
+            z: centerZ + (dx / length) * offsetM * side,
+            heading,
+            maxSize: "medium",
+            source: "taxi_dispersal"
+          });
+          if (added) taxiSlotIndex++;
+        }
+      }
+      if (taxiSlotIndex >= taxiSlotLimit) break;
+    }
+    if (taxiSlotIndex >= taxiSlotLimit) break;
   }
   return slots;
 }
@@ -380,14 +417,14 @@ export function airfieldStaticBudget(
   slotCount: number
 ): number {
   const ranges: Record<AirfieldRole, [number, number]> = {
-    home: [10, 16],
-    destination: [9, 15],
-    operational: [6, 13],
-    satellite: [3, 8],
-    target: [9, 15]
+    home: [18, 28],
+    destination: [14, 22],
+    operational: [10, 20],
+    satellite: [5, 12],
+    target: [14, 22]
   };
   const [minimum, maximum] = ranges[role];
-  const sizeBonus = Math.min(2, Math.floor(basedAircraft / 18));
+  const sizeBonus = Math.min(3, Math.floor(basedAircraft / 16));
   let budget = Math.min(maximum, minimum + Math.round(clamp01(density) * (maximum - minimum)) + sizeBonus);
   const stateFactor: Record<AirfieldOperationalState, number> = {
     active: 1,
@@ -396,11 +433,11 @@ export function airfieldStaticBudget(
     relocating: 0.65
   };
   const minimumAfterState: Record<AirfieldRole, number> = {
-    home: 10,
-    destination: 8,
-    operational: 5,
-    satellite: 3,
-    target: 8
+    home: 14,
+    destination: 11,
+    operational: 8,
+    satellite: 4,
+    target: 11
   };
   budget = Math.max(minimumAfterState[role], Math.round(budget * stateFactor[state]));
   return Math.min(slotCount, budget);
@@ -698,6 +735,26 @@ function buildSupport(
       asset: { type: "block", base: "arf_ammo_4", durability: 5_000 },
       minimumSpacingM: 140,
       include: fullDetail && density >= 0.55
+    },
+    {
+      kind: "ammunition",
+      label: "ready-use ammunition boxes",
+      forwardM: -180,
+      rightM: 455,
+      headingDelta: 90,
+      asset: { type: "block", base: "arf_ammo_4", durability: 5_000 },
+      minimumSpacingM: 120,
+      include: fullDetail && density >= 0.35
+    },
+    {
+      kind: "ammunition",
+      label: "reserve ammunition boxes",
+      forwardM: -700,
+      rightM: 430,
+      headingDelta: 90,
+      asset: { type: "block", base: "arf_ammo_4", durability: 5_000 },
+      minimumSpacingM: 120,
+      include: fullDetail && density >= 0.7
     },
     {
       kind: "operations",

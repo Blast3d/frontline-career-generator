@@ -55,27 +55,65 @@ export function friendlyPatrolCount(activityDensity: number): number {
 }
 
 export function ambientConvoyCount(enemyDensity: number): number {
-  return Math.max(1, Math.min(3, 1 + Math.round(clamp01(enemyDensity) * 2)));
+  const density = clamp01(enemyDensity);
+  return Math.max(1, Math.min(5, 1 + Math.round(Math.pow(density, 1.7) * 4)));
 }
 
-export function frontBattleCount(aaaDensity: number): number {
-  return clamp01(aaaDensity) >= 0.75 ? 3 : 2;
+export interface CampaignBattleState {
+  turn: number;
+  frontShiftM: number;
+  supplyAllied: number;
+  supplyAxis: number;
+  fuelAllied: number;
+  fuelAxis: number;
+  munitionsAllied: number;
+  munitionsAxis: number;
+  logisticsMomentumAllied: number;
+  logisticsMomentumAxis: number;
 }
 
-export function frontSmokeColumnCount(aaaDensity: number): number {
-  return Math.max(5, Math.min(8, frontBattleCount(aaaDensity) + 4));
+export function campaignBattleIntensity(state: CampaignBattleState): number {
+  const progression = clamp01(state.turn / 24);
+  const frontMovement = clamp01(Math.abs(state.frontShiftM) / 15_000);
+  const momentum = clamp01(
+    (Math.abs(state.logisticsMomentumAllied) + Math.abs(state.logisticsMomentumAxis)) / 1.2
+  );
+  const averageStocks = (
+    state.supplyAllied +
+    state.supplyAxis +
+    state.fuelAllied +
+    state.fuelAxis +
+    state.munitionsAllied +
+    state.munitionsAxis
+  ) / 6;
+  const logisticsStrain = clamp01(1 - averageStocks);
+  return clamp01(
+    0.15 +
+    progression * 0.3 +
+    frontMovement * 0.25 +
+    momentum * 0.15 +
+    logisticsStrain * 0.2
+  );
+}
+
+export function frontBattleCount(battleIntensity: number): number {
+  return 2 + Math.floor(clamp01(battleIntensity) * 4.01);
+}
+
+export function frontSmokeColumnCount(battleIntensity: number): number {
+  return 5 + Math.floor(clamp01(battleIntensity) * 11.01);
 }
 
 export function objectiveAaaCount(aaaDensity: number, hasGroundComposition: boolean): number {
-  return Math.round(clamp01(aaaDensity) * (hasGroundComposition ? 5 : 2.6));
+  return Math.round(clamp01(aaaDensity) * (hasGroundComposition ? 8 : 4));
 }
 
 export function homeAirfieldStaticTarget(airfieldDensity: number): number {
-  return 6 + Math.round(clamp01(airfieldDensity) * 6);
+  return 18 + Math.round(clamp01(airfieldDensity) * 10);
 }
 
 export function operationalAirfieldStaticTarget(airfieldDensity: number): number {
-  return 3 + Math.round(clamp01(airfieldDensity) * 6);
+  return 10 + Math.round(clamp01(airfieldDensity) * 10);
 }
 
 export function enemyPilotSkill(
@@ -99,8 +137,6 @@ export interface MissionPreferencePreview {
   fighterAircraftPerGroup: number;
   maximumBomberFormation: number;
   convoyCount: number;
-  frontBattleCount: number;
-  frontSmokeColumnCount: number;
   objectiveAaaCount: number;
   homeAirfieldStaticTarget: number;
   operationalAirfieldStaticTarget: number;
@@ -120,8 +156,6 @@ export function missionPreferencePreview(prefs: CampaignPrefs): MissionPreferenc
     fighterAircraftPerGroup: patrolPackage.aircraftPerGroup,
     maximumBomberFormation: bomberFormationSize(prefs.enemyDensity),
     convoyCount: ambientConvoyCount(prefs.enemyDensity),
-    frontBattleCount: frontBattleCount(prefs.aaaDensity),
-    frontSmokeColumnCount: frontSmokeColumnCount(prefs.aaaDensity),
     objectiveAaaCount: objectiveAaaCount(prefs.aaaDensity, true),
     homeAirfieldStaticTarget: homeAirfieldStaticTarget(prefs.airfieldDensity),
     operationalAirfieldStaticTarget: operationalAirfieldStaticTarget(prefs.airfieldDensity),

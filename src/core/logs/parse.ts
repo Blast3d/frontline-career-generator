@@ -38,11 +38,12 @@ export function parseLogLine(line: string): LogLine | null {
   let pos: LogLine["pos"];
   const posMatch = rest.match(/POS\(\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*\)/);
   if (posMatch) pos = { x: Number(posMatch[1]), y: Number(posMatch[2]), z: Number(posMatch[3]) };
-  // KEY:value pairs; values run until the next ALLCAPS key or end of line.
-  const kvRe = /([A-Z][A-Z0-9_]*):((?:(?!\s[A-Z][A-Z0-9_]*:).)*)/g;
+  // KEY:value pairs; IL-2 mixes key casing (for example MFile/GDate).
+  // Normalize keys so callers do not need to know which spelling a log used.
+  const kvRe = /([A-Za-z][A-Za-z0-9_]*):((?:(?!\s[A-Za-z][A-Za-z0-9_]*:).)*)/g;
   let mm: RegExpExecArray | null;
   while ((mm = kvRe.exec(rest.replace(/POS\([^)]*\)/, "")))) {
-    kv[mm[1]] = mm[2].trim();
+    kv[mm[1].toUpperCase()] = mm[2].trim();
   }
   return { tick: Number(m[1]), atype: Number(m[2]), kv, pos };
 }
@@ -82,8 +83,8 @@ export function parseLogText(raw: string, key: string, files: string[]): LogSet 
     key,
     files,
     hash: crypto.createHash("sha1").update(raw).digest("hex"),
-    missionFile: start?.kv["MFILE"] ?? start?.kv["MFile"] ?? "",
-    gameDate: start?.kv["GDATE"] ?? start?.kv["GDate"],
+    missionFile: start?.kv["MFILE"] ?? "",
+    gameDate: start?.kv["GDATE"],
     lines
   };
 }
@@ -101,7 +102,16 @@ export interface TrackedObject {
 
 export interface SortieEvents {
   objects: Map<number, TrackedObject>;
-  playerPlanes: Array<{ planeId: number; pilotBotId: number; name: string; type: string; country: number }>;
+  playerPlanes: Array<{
+    planeId: number;
+    pilotBotId: number;
+    name: string;
+    type: string;
+    country: number;
+    payloadId?: number;
+    wmMask?: number;
+    fuel?: number;
+  }>;
   takeoffs: Array<{ tick: number; planeId: number }>;
   landings: Array<{ tick: number; planeId: number }>;
   hits: Array<{ tick: number; attackerId: number; targetId: number; ammo: string }>;
@@ -142,7 +152,10 @@ export function extractEvents(set: LogSet): SortieEvents {
       case 10:
         ev.playerPlanes.push({
           planeId: num(k.PLID), pilotBotId: num(k.PID),
-          name: k.NAME ?? "", type: k.TYPE ?? "", country: num(k.COUNTRY, 0)
+          name: k.NAME ?? "", type: k.TYPE ?? "", country: num(k.COUNTRY, 0),
+          payloadId: k.PAYLOAD === undefined ? undefined : num(k.PAYLOAD),
+          wmMask: k.WM === undefined ? undefined : num(k.WM),
+          fuel: k.FUEL === undefined ? undefined : Number(k.FUEL)
         });
         break;
       case 5: ev.takeoffs.push({ tick: l.tick, planeId: num(k.PID) }); break;

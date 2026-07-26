@@ -8,7 +8,11 @@ import { dist } from "../src/core/util/geo.js";
 
 const PACK_DIR = path.join(process.cwd(), "resources", "data", "base");
 
-async function campaign(world: World, seed: number): Promise<{ db: Db; id: string }> {
+async function campaign(
+  world: World,
+  seed: number,
+  squadronId = "us_352fg"
+): Promise<{ db: Db; id: string }> {
   const db = await Db.open(null);
   const id = createCampaign(db, world, {
     name: "Objective Trigger Test",
@@ -16,9 +20,11 @@ async function campaign(world: World, seed: number): Promise<{ db: Db; id: strin
     mapId: "rheinland",
     startDate: "1944-12-15",
     playerName: "A. Pilot",
-    squadronId: "us_352fg",
+    squadronId,
     seed
   });
+  // Objective wiring tests need compatible advanced equipment, not a bypass around merit rules.
+  db.run("UPDATE pilots SET career_points=30 WHERE campaign_id=? AND is_player=1", [id]);
   return { db, id };
 }
 
@@ -135,11 +141,15 @@ describe("mission objective triggers", () => {
   });
 
   it("completes ferry and reconnaissance tasks at landing, not on first reaching the objective", async () => {
-    const { db, id } = await campaign(world, 903);
-    for (const templateId of ["t_ferry", "t_recon"]) {
+    const cases = [
+      { templateId: "t_ferry", squadronId: "us_352fg", reroll: 0 },
+      { templateId: "t_recon", squadronId: "lw_kg66_i", reroll: 1 }
+    ] as const;
+    for (const { templateId, squadronId, reroll } of cases) {
+      const { db, id } = await campaign(world, 903, squadronId);
       const draft = generateMission(db, world, id, {
         forceTemplateId: templateId,
-        reroll: templateId === "t_ferry" ? 0 : 1
+        reroll
       });
       const text = previewMissionText(world, draft, "rheinland");
       const objectiveId = numericField(blocks(text, "MCU_TR_MissionObjective")[0], "Index");

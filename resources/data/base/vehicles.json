@@ -110,8 +110,32 @@
     ]
   },
   {
+    "id": "ger_pziv_h",
+    "name": "PzKpfw IV Ausf.H",
+    "side": "axis",
+    "kind": "armor",
+    "script": "LuaScripts\\WorldObjects\\Vehicles\\PzIV-H.txt",
+    "model": "graphics\\vehicles\\PzIV-H\\PzIV-H.mgm",
+    "contentPack": "BOBP",
+    "mapIds": [
+      "rheinland"
+    ]
+  },
+  {
+    "id": "axis_mobelwagen",
+    "name": "PzKpfw IV Mobelwagen mobile AA",
+    "side": "axis",
+    "kind": "aaa",
+    "script": "LuaScripts\\WorldObjects\\Vehicles\\PzIV-Mobelwagen.txt",
+    "model": "graphics\\vehicles\\PzIV-Mobelwagen\\PzIV-Mobelwagen.mgm",
+    "contentPack": "BOBP",
+    "mapIds": [
+      "rheinland"
+    ]
+  },
+  {
     "id": "flak37",
-    "name": "Flak 37 88mm AA gun",
+    "name": "Flak 37 37mm AA gun",
     "side": "axis",
     "kind": "aaa",
     "script": "LuaScripts\\WorldObjects\\Vehicles\\Flak37.txt",
@@ -124,7 +148,7 @@
   },
   {
     "id": "flak38",
-    "name": "Flak 38 20mm AA gun",
+    "name": "Flak 38/39 105mm heavy AA gun",
     "side": "axis",
     "kind": "aaa",
     "script": "LuaScripts\\WorldObjects\\Vehicles\\flak38-39.txt",
@@ -193,6 +217,18 @@
     "kind": "armor",
     "script": "LuaScripts\\WorldObjects\\Vehicles\\_m4a2.txt",
     "model": "graphics\\vehicles\\_m4a2\\_m4a2.mgm",
+    "contentPack": "BOBP",
+    "mapIds": [
+      "rheinland"
+    ]
+  },
+  {
+    "id": "us_m4a3",
+    "name": "M4A3 Sherman",
+    "side": "allied",
+    "kind": "armor",
+    "script": "LuaScripts\\WorldObjects\\Vehicles\\M4A3.txt",
+    "model": "graphics\\vehicles\\M4A3\\M4A3.mgm",
     "contentPack": "BOBP",
     "mapIds": [
       "rheinland"

@@ -5,6 +5,7 @@ import { describeWeather } from "./weather.js";
 import { toDisplayDate } from "../util/dates.js";
 import { dist } from "../util/geo.js";
 import { formatAltitude, formatDistance, formatSpeed, type UnitSystem } from "../util/units.js";
+import { missionScoringRules } from "../campaign/logistics.js";
 
 function course(a: { x: number; z: number }, b: { x: number; z: number }): string {
   const degrees = (Math.atan2(b.z - a.z, b.x - a.x) * 180) / Math.PI;
@@ -29,6 +30,17 @@ function fieldStateLabel(state: NonNullable<MissionPlan["airfieldPopulations"]>[
 export function buildBriefing(world: World, plan: MissionPlan, template: MissionTemplate, units: UnitSystem = "metric"): string {
   const sq = world.squadron(plan.squadronId);
   const type = world.aircraftType(plan.aircraftTypeId);
+  const crewTypeCounts = new Map<string, number>();
+  for (const slot of plan.crew) {
+    const typeId = slot.aircraftTypeId ?? plan.aircraftTypeId;
+    crewTypeCounts.set(typeId, (crewTypeCounts.get(typeId) ?? 0) + 1);
+  }
+  const crewComposition = [...crewTypeCounts]
+    .map(([typeId, count]) => `${count} x ${world.aircraftType(typeId).name}`)
+    .join(", ");
+  const aircraftLabel = [...crewTypeCounts.keys()]
+    .map((typeId) => world.aircraftType(typeId).name)
+    .join(" / ") || type.name;
   const targetDist = dist(plan.homeField, plan.target);
   const targetAltitude = Math.round(
     (plan.waypoints.find((w) => w.action === "target" || w.action === "patrol")?.altM ??
@@ -43,10 +55,11 @@ export function buildBriefing(world: World, plan: MissionPlan, template: Mission
     : plan.target.description.includes(" near ")
     ? plan.target.description.slice(plan.target.description.lastIndexOf(" near ") + 6)
     : plan.target.description;
+  const scoring = missionScoringRules(plan.target.kind);
 
   const body = template.briefTemplate
     .replaceAll("{squadron}", sq.name)
-    .replaceAll("{aircraft}", type.name)
+    .replaceAll("{aircraft}", aircraftLabel)
     .replaceAll("{target}", briefTarget)
     .replaceAll("{distance} km", formatDistance(targetDist, units))
     .replaceAll("{distance}", formatDistance(targetDist, units))
@@ -64,6 +77,7 @@ export function buildBriefing(world: World, plan: MissionPlan, template: Mission
   const ambientFlights = plan.ambientFlights ?? [];
   const sectorActivity: string[] = [];
   const friendlyPatrols = ambientFlights.filter((flight) => flight.purpose === "friendly_patrol");
+  const friendlyStrikes = ambientFlights.filter((flight) => flight.purpose === "friendly_strike");
   const enemySorties = ambientFlights.filter((flight) =>
     flight.purpose === "enemy_fighter_sortie" || flight.purpose === "enemy_scramble"
   );
@@ -73,6 +87,17 @@ export function buildBriefing(world: World, plan: MissionPlan, template: Mission
   if (friendlyPatrols.length) {
     sectorActivity.push(
       `${friendlyPatrols.reduce((sum, flight) => sum + flight.count, 0)} friendly fighters in ${friendlyPatrols.length} patrols are operating across the wider sector.`
+    );
+  }
+  if (friendlyStrikes.length) {
+    sectorActivity.push(
+      `Escort package: ${friendlyStrikes
+        .map((flight) => {
+          const aircraft = world.aircraftType(flight.typeId);
+          const payload = aircraft.payloads.find((candidate) => candidate.id === flight.payloadId);
+          return `${flight.count} x ${aircraft.name} carrying ${payload?.name ?? "assigned ground ordnance"}`;
+        })
+        .join(", ")} will attack the objective and return to its home field.`
     );
   }
   if (enemySorties.length) {
@@ -101,14 +126,31 @@ export function buildBriefing(world: World, plan: MissionPlan, template: Mission
       `${groundBattles.size} active ground battle${groundBattles.size === 1 ? "" : "s"} lie near the planned route; expect tracer fire and front-line flak.`
     );
   }
-  const convoys = new Set(
+  const convoys = new Map(
     plan.groundObjects
       .filter((object) => object.role === "ambient_convoy" && object.movement)
-      .map((object) => object.movement!.convoyId)
+      .map((object) => [
+        object.movement!.convoyId,
+        object.movement!.category
+      ] as const)
   );
   if (convoys.size) {
+    const categoryCounts = new Map<string, number>();
+    for (const category of convoys.values()) {
+      const label = category === "supply_logistics"
+        ? "supply/logistics"
+        : category === "personnel"
+        ? "personnel"
+        : category === "armored_detachment"
+        ? "armored battalion detachment"
+        : "unclassified";
+      categoryCounts.set(label, (categoryCounts.get(label) ?? 0) + 1);
+    }
+    const composition = [...categoryCounts]
+      .map(([label, count]) => `${count} ${label}`)
+      .join(", ");
     sectorActivity.push(
-      `${convoys.size} road convoy${convoys.size === 1 ? " is" : "s are"} moving through the wider sector.`
+      `${convoys.size} road convoy${convoys.size === 1 ? " is" : "s are"} moving through the wider sector: ${composition}.`
     );
   }
   const smokeColumns = (plan.ambientEffects ?? []).filter((effect) => effect.kind === "village_smoke").length;
@@ -122,6 +164,11 @@ export function buildBriefing(world: World, plan: MissionPlan, template: Mission
   }
   const airfieldOperations: string[] = [];
   const fieldPopulations = plan.airfieldPopulations ?? [];
+  if (plan.fieldService) {
+    airfieldOperations.push(
+      `Field service at ${plan.homeField.name}: ${plan.fieldService.description}`
+    );
+  }
   const homePopulation = fieldPopulations.find((field) => field.airfieldId === plan.homeField.id);
   if (homePopulation) {
     const supportKinds = new Set(
@@ -169,7 +216,7 @@ export function buildBriefing(world: World, plan: MissionPlan, template: Mission
     ``,
     `CONDITIONS`,
     `Weather: ${describeWeather(plan.weather, units)}.`,
-    `Flight of ${plan.crew.length} × ${type.name} from ${plan.homeField.name}; recover at ${landingField.name}. ` +
+    `Flight of ${crewComposition} from ${plan.homeField.name}; recover at ${landingField.name}. ` +
       `Objective bears ${formatDistance(targetDist, units)} out; planned time airborne about ${plan.estFlightMin} minutes.`,
     ``,
     `THREATS`,
@@ -181,6 +228,13 @@ export function buildBriefing(world: World, plan: MissionPlan, template: Mission
     ...(airfieldOperations.length ? [`AIRFIELD OPERATIONS`, ...airfieldOperations, ``] : []),
     `SECTOR ACTIVITY`,
     ...sectorActivity,
+    ``,
+    `AFTER-ACTION STANDARD`,
+    `Primary objective: +${scoring.objectiveSuccess}; explicit failure ${scoring.objectiveFailure}; no friendly objective event ${scoring.objectiveUnconfirmed}.`,
+    `Verified combat: enemy aircraft +${scoring.airKill}; ground targets +${scoring.groundKillMin} to +${scoring.groundKillMax} by class.`,
+    `Recovery and loss: sound aircraft landed +${scoring.recoveredAircraft} each (maximum +${scoring.recoveredAircraftCap}); ` +
+      `aircraft lost ${scoring.aircraftLost}; pilot killed ${scoring.pilotKilled}; captured ${scoring.pilotCaptured}; friendly-territory bailout ${scoring.friendlyBailout}.`,
+    `Repairable damage above 15% costs 1 point per begun third of cumulative damage. Positive and negative totals are adjusted separately by mission morale (60% squadron, 40% flown crew).`,
     ``,
     `FLIGHT`,
     `Crew: ${plan.crew.map((c) => `${c.pilotName} (${c.marking})${c.isPlayerSeat ? " *" : ""}`).join(", ")}.`

@@ -114,7 +114,9 @@ export const PayloadOptionSchema = z.object({
   name: z.string(),
   /** rough class used by mission logic */
   kind: z.enum(["guns", "bombs", "rockets", "mixed", "camera"]).default("guns"),
-  wmMask: z.number().default(1)
+  wmMask: z.number().default(1),
+  /** Career merit required before a campaign pilot may be issued this loadout. */
+  meritRequired: z.number().int().min(0).default(0)
 });
 
 export const AircraftTypeSchema = z.object({
@@ -146,7 +148,15 @@ export const SquadronDefSchema = z.object({
   mapId: z.string(),
   /** ordered airfield ids by date — squadron relocates as the front moves */
   basing: z.array(z.object({ from: z.string(), airfieldId: z.string() })).min(1),
-  aircraft: z.array(z.object({ from: z.string(), typeId: z.string() })).min(1),
+  aircraft: z.array(z.object({
+    from: z.string(),
+    to: z.string().optional(),
+    typeId: z.string(),
+    /** Relative share while multiple historically valid types overlap. */
+    share: z.number().min(0).max(1).default(1),
+    /** Career merit required before a pilot may be assigned this variant. */
+    meritRequired: z.number().int().min(0).default(0)
+  })).min(1),
   establishment: z.number().default(12),
   quality: z.number().min(0).max(1).default(0.5),
   callsigns: z.array(z.string()).default([]),
@@ -222,7 +232,12 @@ export const AceSchema = z.object({
   name: z.string(),
   squadronId: z.string(),
   victoriesAtStart: z.number(),
-  skill: z.number().min(0).max(1)
+  skill: z.number().min(0).max(1),
+  activeFrom: z.string().optional(),
+  activeTo: z.string().optional(),
+  statusAfter: z.enum(["kia", "mia", "transferred"]).optional(),
+  note: z.string().optional(),
+  sourceUrl: z.string().url().optional()
 });
 export type Ace = z.infer<typeof AceSchema>;
 

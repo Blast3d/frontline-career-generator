@@ -6,6 +6,21 @@ import { addDays, cmpIso, toDisplayDate } from "../util/dates.js";
 import { formatDistance } from "../util/units.js";
 import { getCampaign, pilotsOf, mapPilot, mapAircraft, CampaignRow } from "./state.js";
 import { generatePilotName } from "./create.js";
+import {
+  earnedFlightPosition,
+  flightPositionLabel,
+  flightPositionPriority,
+  hasEarnedAceStatus
+} from "./career.js";
+import { allocationCounts } from "./equipment.js";
+import {
+  dailyRepairCapacity,
+  repairWorkRequired,
+  replacementDelayFactor,
+  resourcesForSide,
+  type SideResources
+} from "./logistics.js";
+import type { Side } from "../data/types.js";
 
 /** One campaign turn = the world moving forward `daysPerTurn` days, resolved after
  *  the player's mission (or when the player passes time). Deterministic: everything
@@ -18,6 +33,13 @@ export interface TurnReport {
   frontShiftKm: number;
 }
 
+export interface TurnResolutionOptions {
+  /** Crew already recorded in the player's sortie cannot also fly off-screen. */
+  unavailablePilotIds?: Iterable<string>;
+  /** Airframes already recorded in the player's sortie cannot also fly off-screen. */
+  unavailableAircraftIds?: Iterable<string>;
+}
+
 function addEvent(db: Db, campaignId: string, turn: number, date: string, kind: string, title: string, body = ""): void {
   db.run("INSERT INTO events (id, campaign_id, turn, date, kind, title, body) VALUES (?,?,?,?,?,?,?)", [
     newId("evt"), campaignId, turn, date, kind, title, body
@@ -26,10 +48,20 @@ function addEvent(db: Db, campaignId: string, turn: number, date: string, kind: 
 
 // --- replacement pipeline ---------------------------------------------------
 
-export function requestReplacements(db: Db, world: World, camp: CampaignRow, rng: Rng): void {
+export function requestReplacements(
+  db: Db,
+  world: World,
+  camp: CampaignRow,
+  rng: Rng,
+  notes: string[] = []
+): void {
   for (const sq of world.squadronsOnMap(camp.mapId)) {
-    const type = world.squadronAircraftType(sq, camp.currentDate);
-    const supply = sq.side === "allied" ? camp.supplyAllied : camp.supplyAxis;
+    const resources = resourcesForSide(camp, sq.side);
+    const squadronState = db.get(
+      "SELECT morale FROM squadron_state WHERE campaign_id=? AND squadron_id=?",
+      [camp.id, sq.id]
+    );
+    const morale = squadronState ? Number(squadronState.morale) : 0.5;
     const acRows = db.all(
       "SELECT COUNT(*) AS n FROM aircraft WHERE campaign_id=? AND squadron_id=? AND status IN ('ready','damaged','repair')",
       [camp.id, sq.id]
@@ -39,24 +71,90 @@ export function requestReplacements(db: Db, world: World, camp: CampaignRow, rng
       db.get("SELECT COUNT(*) AS n FROM replacements WHERE campaign_id=? AND squadron_id=? AND kind='aircraft' AND stage!='arrived'", [camp.id, sq.id])!.n
     );
     const acShort = sq.establishment - acCount - pending;
-    for (let i = 0; i < acShort; i++) {
-      const delay = Math.max(1, Math.round(rng.range(2, 6) * (1.4 - supply)));
+    const aircraftPriority = Math.max(
+      1,
+      Math.floor(resources.supply * 4 + Math.max(0, resources.momentum) * 2)
+    );
+    const aircraftRequests = resources.supply >= 0.22
+      ? Math.min(acShort, aircraftPriority)
+      : 0;
+    const targetMix = allocationCounts(
+      world.squadronAircraftAllocations(sq, camp.currentDate),
+      sq.establishment
+    );
+    const projectedMix = new Map<string, number>();
+    for (const row of db.all(
+      `SELECT type_id, COUNT(*) AS n
+       FROM aircraft
+       WHERE campaign_id=? AND squadron_id=? AND status IN ('ready','damaged','repair')
+       GROUP BY type_id`,
+      [camp.id, sq.id]
+    )) {
+      projectedMix.set(String(row.type_id), Number(row.n));
+    }
+    for (const row of db.all(
+      `SELECT type_id, COUNT(*) AS n
+       FROM replacements
+       WHERE campaign_id=? AND squadron_id=? AND kind='aircraft' AND stage!='arrived'
+       GROUP BY type_id`,
+      [camp.id, sq.id]
+    )) {
+      const typeId = String(row.type_id ?? "");
+      if (typeId) projectedMix.set(typeId, (projectedMix.get(typeId) ?? 0) + Number(row.n));
+    }
+    for (let i = 0; i < aircraftRequests; i++) {
+      const typeId = [...targetMix]
+        .sort((a, b) =>
+          (b[1] - (projectedMix.get(b[0]) ?? 0)) -
+          (a[1] - (projectedMix.get(a[0]) ?? 0))
+        )[0]?.[0] ?? world.squadronAircraftType(sq, camp.currentDate).id;
+      const delay = Math.max(
+        2,
+        Math.round(
+          rng.range(2, 6) * replacementDelayFactor(resources, morale, "aircraft")
+        )
+      );
       db.run(
         "INSERT INTO replacements (id, campaign_id, kind, squadron_id, type_id, stage, eta_date, created_date) VALUES (?,?,?,?,?,?,?,?)",
-        [newId("rep"), camp.id, "aircraft", sq.id, type.id, "factory", addDays(camp.currentDate, delay), camp.currentDate]
+        [newId("rep"), camp.id, "aircraft", sq.id, typeId, "factory", addDays(camp.currentDate, delay), camp.currentDate]
       );
+      projectedMix.set(typeId, (projectedMix.get(typeId) ?? 0) + 1);
     }
-    const activeN = Number(db.get("SELECT COUNT(*) AS n FROM pilots WHERE campaign_id=? AND squadron_id=? AND status='active'", [camp.id, sq.id])!.n);
+    if (acShort > 0 && aircraftRequests === 0) {
+      notes.push(`${sq.code}: aircraft replacements held at depot; side supply is below the release threshold.`);
+    }
+
+    // Wounded and resting personnel still count against squadron establishment.
+    const activeN = Number(db.get(
+      `SELECT COUNT(*) AS n FROM pilots
+       WHERE campaign_id=? AND squadron_id=? AND status IN ('active','wounded','leave')`,
+      [camp.id, sq.id]
+    )!.n);
     const pendingP = Number(
       db.get("SELECT COUNT(*) AS n FROM replacements WHERE campaign_id=? AND squadron_id=? AND kind='pilot' AND stage!='arrived'", [camp.id, sq.id])!.n
     );
     const pShort = sq.establishment - activeN - pendingP;
-    for (let i = 0; i < pShort; i++) {
-      const delay = Math.max(2, Math.round(rng.range(3, 8) * (1.4 - supply)));
+    const pilotPriority = Math.max(
+      1,
+      Math.floor(resources.supply * 3 + Math.max(0, resources.momentum))
+    );
+    const pilotRequests = resources.supply >= 0.12
+      ? Math.min(pShort, pilotPriority)
+      : 0;
+    for (let i = 0; i < pilotRequests; i++) {
+      const delay = Math.max(
+        3,
+        Math.round(
+          rng.range(3, 8) * replacementDelayFactor(resources, morale, "pilot")
+        )
+      );
       db.run(
         "INSERT INTO replacements (id, campaign_id, kind, squadron_id, stage, eta_date, created_date) VALUES (?,?,?,?,?,?,?)",
         [newId("rep"), camp.id, "pilot", sq.id, "factory", addDays(camp.currentDate, delay), camp.currentDate]
       );
+    }
+    if (pShort > 0 && pilotRequests === 0) {
+      notes.push(`${sq.code}: replacement pilot postings are suspended by the supply situation.`);
     }
   }
 }
@@ -67,25 +165,91 @@ export function deliverReplacements(db: Db, world: World, camp: CampaignRow, dat
     [camp.id, date]
   );
   const marksBySq = new Map<string, number>();
+  const usedNames = new Set(
+    db.all("SELECT name FROM pilots WHERE campaign_id=?", [camp.id]).map((row) => String(row.name))
+  );
+  const delayed = new Set<string>();
   for (const r of due) {
     const sqId = String(r.squadron_id);
     const sq = world.squadron(sqId);
+    const currentCamp = getCampaign(db, camp.id);
+    const resources = resourcesForSide(currentCamp, sq.side);
+    const squadronState = db.get(
+      "SELECT morale FROM squadron_state WHERE campaign_id=? AND squadron_id=?",
+      [camp.id, sqId]
+    );
+    const morale = squadronState ? Number(squadronState.morale) : 0.5;
+    const isAircraft = String(r.kind) === "aircraft";
+    if (String(r.stage) === "factory") {
+      const depotDelay = Math.max(
+        1,
+        Math.round(
+          rng.int(1, 3) *
+          replacementDelayFactor(resources, morale, isAircraft ? "aircraft" : "pilot") *
+          0.7
+        )
+      );
+      db.run("UPDATE replacements SET stage='depot', eta_date=? WHERE id=?", [
+        addDays(date, depotDelay),
+        r.id
+      ]);
+      continue;
+    }
+
+    const releaseThreshold = isAircraft ? 0.22 : 0.12;
+    if (resources.supply < releaseThreshold) {
+      db.run("UPDATE replacements SET eta_date=? WHERE id=?", [addDays(date, 1), r.id]);
+      const key = `${sqId}:${String(r.kind)}`;
+      if (!delayed.has(key)) {
+        notes.push(`${sq.code}: ${isAircraft ? "aircraft" : "pilot"} replacements remain at depot awaiting supply clearance.`);
+        delayed.add(key);
+      }
+      continue;
+    }
+
     if (String(r.kind) === "aircraft") {
-      const typeId = String(r.type_id ?? world.squadronAircraftType(sq, date).id);
+      const queuedTypeId = String(r.type_id ?? "");
+      const activeAllocations = world.squadronAircraftAllocations(sq, date);
+      const typeId = activeAllocations.some((allocation) => allocation.typeId === queuedTypeId)
+        ? queuedTypeId
+        : world.squadronAircraftType(sq, date).id;
+      if (typeId !== queuedTypeId) {
+        db.run("UPDATE replacements SET type_id=? WHERE id=?", [typeId, r.id]);
+      }
       const seq = (marksBySq.get(sqId) ?? 0) + 1;
       marksBySq.set(sqId, seq);
       db.run(
         "INSERT INTO aircraft (id, campaign_id, squadron_id, type_id, marking, status, condition, arrived_date) VALUES (?,?,?,?,?,?,1.0,?)",
         [newId("ac"), camp.id, sqId, typeId, (sq.side === "axis" ? "R" : "9") + rng.int(10, 99), "ready", date]
       );
+      const supplyColumn = sq.side === "allied" ? "supply_allied" : "supply_axis";
+      const fuelColumn = sq.side === "allied" ? "fuel_allied" : "fuel_axis";
+      db.run(
+        `UPDATE campaigns
+         SET ${supplyColumn}=MAX(0.02, ${supplyColumn}-0.018),
+             ${fuelColumn}=MAX(0.02, ${fuelColumn}-0.003)
+         WHERE id=?`,
+        [camp.id]
+      );
       notes.push(`${sq.code}: replacement ${world.aircraftType(typeId).name} delivered from depot.`);
     } else {
       const ranks = world.ranksFor(sq.service).ranks;
       db.run(
-        `INSERT INTO pilots (id, campaign_id, squadron_id, name, rank_id, is_player, skill, joined_date)
-         VALUES (?,?,?,?,?,0,?,?)`,
-        [newId("plt"), camp.id, sqId, generatePilotName(world, sq.service, rng), ranks[0].id, 0.2 + rng.float() * 0.3, date]
+        `INSERT INTO pilots (
+           id, campaign_id, squadron_id, name, rank_id, is_player, skill, joined_date, flight_position
+         )
+         VALUES (?,?,?,?,?,0,?,?,?)`,
+        [
+          newId("plt"), camp.id, sqId,
+          generatePilotName(world, sq.service, rng, usedNames),
+          ranks[0].id,
+          0.2 + rng.float() * 0.3,
+          date,
+          "wingman"
+        ]
       );
+      const supplyColumn = sq.side === "allied" ? "supply_allied" : "supply_axis";
+      db.run(`UPDATE campaigns SET ${supplyColumn}=MAX(0.02, ${supplyColumn}-0.006) WHERE id=?`, [camp.id]);
       notes.push(`${sq.code}: a replacement pilot reported for duty.`);
     }
     db.run("UPDATE replacements SET stage='arrived' WHERE id=?", [r.id]);
@@ -94,31 +258,138 @@ export function deliverReplacements(db: Db, world: World, camp: CampaignRow, dat
 
 // --- repairs, recovery, aircraft type withdrawal ----------------------------
 
-function tickRepairs(db: Db, camp: CampaignRow, date: string, rng: Rng): void {
-  for (const r of db.all("SELECT * FROM aircraft WHERE campaign_id=? AND status='damaged'", [camp.id])) {
-    const ac = mapAircraft(r);
-    const days = ac.condition > 0.7 ? rng.int(1, 2) : rng.int(2, 6);
-    db.run("UPDATE aircraft SET status='repair', repair_until=? WHERE id=?", [addDays(date, days), ac.id]);
+export function tickRepairs(
+  db: Db,
+  world: World,
+  camp: CampaignRow,
+  date: string,
+  notes: string[] = []
+): void {
+  for (const row of db.all(
+    "SELECT * FROM aircraft WHERE campaign_id=? AND status='damaged'",
+    [camp.id]
+  )) {
+    const aircraft = mapAircraft(row);
+    const work = aircraft.repairWorkRemaining > 0
+      ? aircraft.repairWorkRemaining
+      : repairWorkRequired(aircraft.condition);
+    db.run(
+      `UPDATE aircraft
+       SET status='repair', repair_work_remaining=?, repair_until=NULL
+       WHERE id=?`,
+      [work, aircraft.id]
+    );
   }
-  db.run("UPDATE aircraft SET status='ready', condition=1.0, repair_until=NULL WHERE campaign_id=? AND status='repair' AND repair_until<=?", [camp.id, date]);
-  db.run("UPDATE pilots SET status='active', wound_until=NULL WHERE campaign_id=? AND status IN ('wounded','leave') AND wound_until IS NOT NULL AND wound_until<=?", [camp.id, date]);
+
+  for (const squadron of world.squadronsOnMap(camp.mapId)) {
+    const repairRows = db
+      .all(
+        `SELECT * FROM aircraft
+         WHERE campaign_id=? AND squadron_id=? AND status='repair'
+         ORDER BY repair_work_remaining, condition DESC, marking`,
+        [camp.id, squadron.id]
+      )
+      .map(mapAircraft);
+    if (!repairRows.length) continue;
+
+    const resources = resourcesForSide(camp, squadron.side);
+    const state = db.get(
+      "SELECT morale FROM squadron_state WHERE campaign_id=? AND squadron_id=?",
+      [camp.id, squadron.id]
+    );
+    const morale = state ? Number(state.morale) : 0.5;
+    const oneDayCapacity = dailyRepairCapacity(resources, morale);
+    let availableWork = oneDayCapacity * Math.max(1, camp.prefs.daysPerTurn);
+    if (availableWork <= 0.01) {
+      db.run(
+        `UPDATE aircraft
+         SET repair_until=NULL
+         WHERE campaign_id=? AND squadron_id=? AND status='repair'`,
+        [camp.id, squadron.id]
+      );
+      notes.push(`${squadron.code}: the repair section is stopped for lack of spare parts.`);
+      continue;
+    }
+
+    let workSpent = 0;
+    const waiting: Array<{ id: string; remaining: number }> = [];
+    let completed = 0;
+    for (const aircraft of repairRows) {
+      const remaining = aircraft.repairWorkRemaining > 0
+        ? aircraft.repairWorkRemaining
+        : repairWorkRequired(aircraft.condition);
+      const workDone = Math.min(remaining, availableWork);
+      const newRemaining = Math.max(0, remaining - workDone);
+      availableWork -= workDone;
+      workSpent += workDone;
+      if (newRemaining <= 0.01) {
+        completed++;
+        db.run(
+          `UPDATE aircraft
+           SET status='ready', condition=1.0, repair_until=NULL, repair_work_remaining=0
+           WHERE id=?`,
+          [aircraft.id]
+        );
+      } else {
+        waiting.push({ id: aircraft.id, remaining: newRemaining });
+      }
+    }
+
+    let queuedWork = 0;
+    for (const aircraft of waiting) {
+      queuedWork += aircraft.remaining;
+      const etaDays = Math.max(1, Math.ceil(queuedWork / Math.max(0.1, oneDayCapacity)));
+      db.run(
+        `UPDATE aircraft
+         SET repair_work_remaining=?, repair_until=?
+         WHERE id=?`,
+        [aircraft.remaining, addDays(date, etaDays), aircraft.id]
+      );
+    }
+
+    if (workSpent > 0) {
+      const supplyColumn = squadron.side === "allied" ? "supply_allied" : "supply_axis";
+      db.run(
+        `UPDATE campaigns
+         SET ${supplyColumn}=MAX(0.02, ${supplyColumn}-?)
+         WHERE id=?`,
+        [workSpent * 0.00022, camp.id]
+      );
+    }
+    if (completed > 0) {
+      notes.push(
+        `${squadron.code}: ${completed} aircraft returned to service after workshop repairs.`
+      );
+    }
+  }
+
+  db.run(
+    `UPDATE pilots
+     SET status='active', wound_until=NULL
+     WHERE campaign_id=? AND status IN ('wounded','leave')
+       AND wound_until IS NOT NULL AND wound_until<=?`,
+    [camp.id, date]
+  );
 }
 
 function tickTypeChanges(db: Db, world: World, camp: CampaignRow, date: string, turn: number): void {
   for (const sq of world.squadronsOnMap(camp.mapId)) {
-    const want = world.squadronAircraftType(sq, date).id;
+    const activeTypeIds = new Set(
+      world.squadronAircraftAllocations(sq, date).map((entry) => entry.typeId)
+    );
+    const primary = world.squadronAircraftType(sq, date);
     const rows = db.all(
       "SELECT DISTINCT type_id FROM aircraft WHERE campaign_id=? AND squadron_id=? AND status IN ('ready','damaged','repair')",
       [camp.id, sq.id]
     );
     for (const r of rows) {
-      if (String(r.type_id) !== want) {
+      if (!activeTypeIds.has(String(r.type_id))) {
         db.run(
           "UPDATE aircraft SET status='withdrawn' WHERE campaign_id=? AND squadron_id=? AND type_id=? AND status IN ('ready','damaged','repair')",
           [camp.id, sq.id, r.type_id]
         );
         addEvent(db, camp.id, turn, date, "supply", `${sq.code} re-equips`,
-          `${sq.name} hands its ${world.aircraftType(String(r.type_id)).name}s back to the depot; ${world.aircraftType(want).name}s are inbound.`);
+          `${sq.name} hands its ${world.aircraftType(String(r.type_id)).name}s back to the depot; ${primary.name}s and other authorized replacement variants are inbound.`);
       }
     }
   }
@@ -126,55 +397,152 @@ function tickTypeChanges(db: Db, world: World, camp: CampaignRow, date: string, 
 
 // --- world activity ----------------------------------------------------------
 
-function simulateSquadronDay(db: Db, world: World, camp: CampaignRow, sqId: string, date: string, turn: number, rng: Rng, notes: string[]): { sorties: number; losses: number } {
+function applyHistoricalPilotTimeline(
+  db: Db,
+  world: World,
+  camp: CampaignRow,
+  date: string,
+  turn: number,
+  notes: string[]
+): void {
+  const records = new Map(world.ds.aces.map((ace) => [ace.id, ace]));
+  for (const pilot of pilotsOf(db, camp.id)) {
+    if (!pilot.aceRef || pilot.status !== "active") continue;
+    const record = records.get(pilot.aceRef);
+    if (!record?.activeTo || cmpIso(date, record.activeTo) <= 0) continue;
+
+    const status = record.statusAfter ?? "transferred";
+    db.run("UPDATE pilots SET status=?, wound_until=NULL WHERE id=?", [status, pilot.id]);
+    const title = status === "kia"
+      ? `${pilot.name} killed in action`
+      : status === "mia"
+        ? `${pilot.name} reported missing`
+        : `${pilot.name} leaves the sector`;
+    addEvent(
+      db,
+      camp.id,
+      turn,
+      record.activeTo,
+      "pilot",
+      title,
+      record.note ?? `${pilot.name}'s historical posting with this unit has ended.`
+    );
+    notes.push(title + ".");
+  }
+}
+
+function simulateSquadronDay(
+  db: Db,
+  world: World,
+  camp: CampaignRow,
+  sqId: string,
+  date: string,
+  turn: number,
+  rng: Rng,
+  notes: string[],
+  flownPilotIds: Set<string>,
+  unavailableAircraftIds: ReadonlySet<string>
+): { sorties: number; losses: number } {
   const sq = world.squadron(sqId);
   const state = db.get("SELECT morale, tempo FROM squadron_state WHERE campaign_id=? AND squadron_id=?", [camp.id, sqId]);
   const tempo = state ? Number(state.tempo) : 1;
-  const ready = db.all("SELECT * FROM aircraft WHERE campaign_id=? AND squadron_id=? AND status='ready'", [camp.id, sqId]).map(mapAircraft);
-  const pilots = pilotsOf(db, camp.id, sqId).filter((p) => p.status === "active" && !p.isPlayer);
+  const squadronMorale = state ? Number(state.morale) : 0.5;
+  const ready = db
+    .all("SELECT * FROM aircraft WHERE campaign_id=? AND squadron_id=? AND status='ready'", [camp.id, sqId])
+    .map(mapAircraft)
+    .filter((aircraft) => !unavailableAircraftIds.has(aircraft.id));
+  // Player personas and historical pilots are never exposed to random off-screen losses.
+  const pilots = pilotsOf(db, camp.id, sqId).filter((p) =>
+    p.status === "active" &&
+    !p.isPlayer &&
+    !p.aceRef &&
+    !flownPilotIds.has(p.id)
+  );
   if (ready.length === 0 || pilots.length === 0) return { sorties: 0, losses: 0 };
 
+  const resources = resourcesForSide(camp, sq.side);
   const weatherFactor = rng.range(0.6, 1.1);
-  const sorties = Math.max(0, Math.round(Math.min(ready.length, pilots.length) * tempo * weatherFactor * 0.7));
+  const combatRole = !["recon", "transport"].includes(sq.role);
+  const resourceFactor = resources.fuel < 0.07 || (combatRole && resources.munitions < 0.04)
+    ? 0
+    : Math.max(
+      0.12,
+      Math.min(
+        1,
+        0.12 +
+        resources.supply * 0.3 +
+        resources.fuel * 0.34 +
+        (combatRole ? resources.munitions : resources.supply) * 0.2 +
+        (0.7 + squadronMorale * 0.5) * 0.08
+      )
+    );
+  const sorties = Math.max(0, Math.min(
+    ready.length,
+    pilots.length,
+    Math.round(Math.min(ready.length, pilots.length) * tempo * weatherFactor * 0.7 * resourceFactor)
+  ));
   let losses = 0;
 
   const baseLoss: Record<string, number> = { fighter: 0.015, attack: 0.03, dive_bomber: 0.028, level_bomber: 0.022, recon: 0.012, transport: 0.01 };
+  const availableAircraft = [...ready];
+  const availablePilots = [...pilots];
   for (let s = 0; s < sorties; s++) {
+    const ac = availableAircraft.splice(rng.int(0, availableAircraft.length - 1), 1)[0];
+    const pilot = availablePilots.splice(rng.int(0, availablePilots.length - 1), 1)[0];
+    flownPilotIds.add(pilot.id);
+    db.run(
+      `UPDATE pilots
+       SET sorties=sorties+1, simulated_sorties=simulated_sorties+1,
+           career_points=career_points+1, fatigue=MIN(1.0, fatigue+0.05)
+       WHERE id=?`,
+      [pilot.id]
+    );
+    db.run("UPDATE aircraft SET hours=hours+? WHERE id=?", [rng.range(0.7, 1.8), ac.id]);
+
     if (rng.chance((baseLoss[sq.role] ?? 0.02) * (1.2 - sq.quality * 0.5))) {
       losses++;
-      const ac = rng.pick(ready);
       db.run("UPDATE aircraft SET status='destroyed' WHERE id=?", [ac.id]);
-      const pilot = rng.pick(pilots);
       const roll = rng.float();
-      if (roll < 0.45) {
+      if (roll < 0.20) {
         db.run("UPDATE pilots SET status='kia' WHERE id=?", [pilot.id]);
         notes.push(`${sq.code}: ${pilot.name} failed to return.`);
         addEvent(db, camp.id, turn, date, "pilot", `${pilot.name} lost`, `${sq.name} reports ${pilot.name} missing, believed killed, during operations near the front.`);
-      } else if (roll < 0.65) {
+      } else if (roll < 0.30) {
         db.run("UPDATE pilots SET status='pow' WHERE id=?", [pilot.id]);
         notes.push(`${sq.code}: ${pilot.name} down behind the lines — presumed captured.`);
-      } else {
+      } else if (roll < 0.65) {
         db.run("UPDATE pilots SET status='wounded', wound_until=? WHERE id=?", [addDays(date, rng.int(4, 15)), pilot.id]);
         notes.push(`${sq.code}: ${pilot.name} wounded; aircraft written off.`);
+      } else {
+        notes.push(`${sq.code}: ${pilot.name} returned safely after losing an aircraft.`);
       }
     } else if (rng.chance(0.05)) {
-      const ac = rng.pick(ready);
       db.run("UPDATE aircraft SET status='damaged', condition=? WHERE id=?", [rng.range(0.35, 0.8), ac.id]);
+    } else if (
+      sq.role === "fighter" &&
+      rng.chance(
+        0.015 +
+        pilot.skill * 0.05 +
+        sq.quality * 0.02 +
+        pilot.morale * 0.012 +
+        squadronMorale * 0.01
+      )
+    ) {
+      db.run("UPDATE pilots SET victories=victories+1, career_points=career_points+5 WHERE id=?", [pilot.id]);
+      addEvent(db, camp.id, turn, date, "pilot", `${pilot.name} scores`, `${sq.name} credits ${pilot.name} with an off-screen aerial victory.`);
+    } else if (["attack", "dive_bomber", "level_bomber"].includes(sq.role) && rng.chance(0.08 + pilot.skill * 0.04)) {
+      db.run("UPDATE pilots SET ground_victories=ground_victories+1, career_points=career_points+1 WHERE id=?", [pilot.id]);
     }
   }
 
-  // Occasional ace scoring keeps the ladder alive.
-  const aces = pilots.filter((p) => p.victories >= 3 || p.aceRef);
-  if (aces.length && rng.chance(0.25 * tempo)) {
-    const ace = rng.pick(aces);
-    db.run("UPDATE pilots SET victories = victories + 1 WHERE id=?", [ace.id]);
-    addEvent(db, camp.id, turn, date, "pilot", `${ace.name} scores`, `${sq.name} credits ${ace.name} with another victory (${ace.victories + 1} total).`);
-  }
-
-  // fatigue & morale drift
-  db.run("UPDATE pilots SET fatigue = MIN(1.0, fatigue + 0.05) WHERE campaign_id=? AND squadron_id=? AND status='active' AND is_player=0", [camp.id, sqId]);
   const moraleDelta = losses > 0 ? -0.05 * losses : 0.02;
   db.run("UPDATE squadron_state SET morale = MAX(0.05, MIN(1.0, morale + ?)) WHERE campaign_id=? AND squadron_id=?", [moraleDelta, camp.id, sqId]);
+  db.run(
+    `UPDATE pilots
+     SET morale=MAX(0.05, MIN(1.0, morale+?))
+     WHERE campaign_id=? AND squadron_id=? AND status='active'`,
+    [moraleDelta * 0.35, camp.id, sqId]
+  );
   return { sorties, losses };
 }
 
@@ -184,14 +552,83 @@ function checkPromotionsAndAwards(db: Db, world: World, camp: CampaignRow, date:
   for (const sq of world.squadronsOnMap(camp.mapId)) {
     const ranks = world.ranksFor(sq.service).ranks;
     const awards = world.ds.awards.filter((a) => a.service === sq.service);
-    for (const p of pilotsOf(db, camp.id, sq.id)) {
-      if (["kia", "mia", "pow", "transferred"].includes(p.status)) continue;
+    const squadronPilots = pilotsOf(db, camp.id, sq.id);
+    let commanderId = squadronPilots.find((pilot) =>
+      pilot.status === "active" && pilot.flightPosition === "squadron_commander"
+    )?.id;
+    for (const p of squadronPilots) {
+      if (p.status !== "active") continue;
+      if (!p.isAce && hasEarnedAceStatus(p.victories)) {
+        db.run(
+          `UPDATE pilots
+           SET is_ace=1, ace_since=?, skill=MIN(1.0, skill+0.03),
+               morale=MIN(1.0, morale+0.05)
+           WHERE id=?`,
+          [date, p.id]
+        );
+        db.run(
+          `UPDATE squadron_state
+           SET morale=MIN(1.0, morale+0.025)
+           WHERE campaign_id=? AND squadron_id=?`,
+          [camp.id, sq.id]
+        );
+        addEvent(
+          db,
+          camp.id,
+          turn,
+          date,
+          "award",
+          `${p.name} becomes an ace`,
+          `${p.name} of ${sq.name} is officially credited with a fifth aerial victory and recognized as an ace.`
+        );
+        notes.push(
+          p.isPlayer
+            ? "You have been officially recognized as an ace."
+            : `${sq.code}: ${p.name} has been recognized as an ace.`
+        );
+        p.isAce = true;
+        p.aceSince = date;
+        p.skill = Math.min(1, p.skill + 0.03);
+        p.morale = Math.min(1, p.morale + 0.05);
+      }
       const curIdx = Math.max(0, ranks.findIndex((r) => r.id === p.rankId));
       const next = ranks[curIdx + 1];
-      if (next && p.victories >= next.minVictories && p.sorties >= next.minSorties) {
+      let rankIdx = curIdx;
+      if (!p.aceRef && next && p.victories >= next.minVictories && p.sorties >= next.minSorties) {
         db.run("UPDATE pilots SET rank_id=? WHERE id=?", [next.id, p.id]);
         addEvent(db, camp.id, turn, date, "award", `${p.name} promoted`, `${p.name} of ${sq.name} is promoted to ${next.name}.`);
         if (p.isPlayer) notes.push(`You have been promoted to ${next.name}.`);
+        rankIdx = curIdx + 1;
+      }
+
+      if (!p.aceRef) {
+        let earnedPosition = earnedFlightPosition(
+          p.flightPosition,
+          p.careerPoints,
+          p.sorties,
+          rankIdx
+        );
+        if (
+          earnedPosition === "squadron_commander" &&
+          commanderId &&
+          commanderId !== p.id
+        ) {
+          earnedPosition = "flight_lead";
+        }
+        if (flightPositionPriority(earnedPosition) > flightPositionPriority(p.flightPosition)) {
+          db.run("UPDATE pilots SET flight_position=? WHERE id=?", [earnedPosition, p.id]);
+          if (earnedPosition === "squadron_commander") commanderId = p.id;
+          addEvent(
+            db,
+            camp.id,
+            turn,
+            date,
+            "pilot",
+            `${p.name} receives a flight appointment`,
+            `${p.name} of ${sq.name} is now assigned as ${flightPositionLabel(earnedPosition).toLowerCase()}.`
+          );
+          if (p.isPlayer) notes.push(`New flight appointment: ${flightPositionLabel(earnedPosition)}.`);
+        }
       }
       for (const a of awards) {
         if (p.awards.includes(a.id)) continue;
@@ -209,10 +646,160 @@ function checkPromotionsAndAwards(db: Db, world: World, camp: CampaignRow, date:
   }
 }
 
+interface SideActivity {
+  sorties: number;
+  losses: number;
+}
+
+function clampResource(value: number): number {
+  return Math.max(0.02, Math.min(1, value));
+}
+
+function clampMomentum(value: number): number {
+  return Math.max(-1, Math.min(1, value));
+}
+
+function updateLogistics(
+  db: Db,
+  camp: CampaignRow,
+  date: string,
+  turn: number,
+  frontShiftKm: number,
+  activity: Record<Side, SideActivity>,
+  rng: Rng,
+  notes: string[]
+): void {
+  const updated: Record<Side, SideResources> = {
+    allied: resourcesForSide(camp, "allied"),
+    axis: resourcesForSide(camp, "axis")
+  };
+
+  for (const side of ["allied", "axis"] as const) {
+    const before = resourcesForSide(camp, side);
+    const sideRng = rng.fork(side);
+    const sidePressureKm = side === "allied" ? frontShiftKm : -frontShiftKm;
+    const pressureEffect = Math.max(-2.5, Math.min(2.5, sidePressureKm)) * 0.004;
+    const supplyDelta =
+      0.012 +
+      sideRng.range(-0.008, 0.01) +
+      pressureEffect -
+      activity[side].sorties * 0.00025 -
+      activity[side].losses * 0.004 +
+      before.momentum * 0.006;
+    const supply = clampResource(before.supply + supplyDelta);
+    const fuelDelta =
+      0.014 * Math.max(0.2, supply) +
+      sideRng.range(-0.005, 0.007) +
+      pressureEffect * 0.5 +
+      before.momentum * 0.005 -
+      activity[side].sorties * 0.00075 -
+      activity[side].losses * 0.002;
+    const fuel = clampResource(before.fuel + fuelDelta);
+    const munitionsDelta =
+      0.016 * supply +
+      sideRng.range(-0.005, 0.006) +
+      pressureEffect * 0.4 -
+      activity[side].sorties * 0.0006 -
+      activity[side].losses * 0.001;
+    const munitions = clampResource(before.munitions + munitionsDelta);
+    const momentum = clampMomentum(
+      before.momentum * 0.86 +
+      pressureEffect * 1.8 -
+      activity[side].losses * 0.012 +
+      (activity[side].sorties > 0 ? 0.001 : -0.002)
+    );
+    updated[side] = { supply, fuel, munitions, momentum };
+
+    const sideName = side === "allied" ? "Allied" : "Axis";
+    if (before.supply >= 0.22 && supply < 0.22) {
+      addEvent(
+        db,
+        camp.id,
+        turn,
+        date,
+        "supply",
+        `${sideName} aircraft replacements halted`,
+        `${sideName} depot supply fell below the release threshold. Queued airframes will wait until the route recovers.`
+      );
+      notes.push(`${sideName} aircraft replacements are now held at depot.`);
+    } else if (before.supply < 0.22 && supply >= 0.22) {
+      addEvent(
+        db,
+        camp.id,
+        turn,
+        date,
+        "supply",
+        `${sideName} replacement route reopened`,
+        `${sideName} depots may release queued aircraft again.`
+      );
+    }
+    if (before.munitions >= 0.12 && munitions < 0.12) {
+      addEvent(
+        db,
+        camp.id,
+        turn,
+        date,
+        "supply",
+        `${sideName} munitions rationed`,
+        `${sideName} units are reducing armed sorties and reserving heavy ordnance.`
+      );
+    }
+    if (before.fuel >= 0.1 && fuel < 0.1) {
+      addEvent(
+        db,
+        camp.id,
+        turn,
+        date,
+        "supply",
+        `${sideName} aviation fuel exhausted`,
+        `${sideName} fields have suspended refueling and are restricting flying to emergency operations.`
+      );
+      notes.push(`${sideName} air operations are restricted by a critical fuel shortage.`);
+    } else if (before.fuel < 0.1 && fuel >= 0.1) {
+      addEvent(
+        db,
+        camp.id,
+        turn,
+        date,
+        "supply",
+        `${sideName} fuel deliveries resume`,
+        `${sideName} airfields may refuel operational aircraft again.`
+      );
+    }
+  }
+
+  db.run(
+    `UPDATE campaigns
+     SET supply_allied=?, supply_axis=?,
+         fuel_allied=?, fuel_axis=?,
+         munitions_allied=?, munitions_axis=?,
+         logistics_momentum_allied=?, logistics_momentum_axis=?
+     WHERE id=?`,
+    [
+      updated.allied.supply,
+      updated.axis.supply,
+      updated.allied.fuel,
+      updated.axis.fuel,
+      updated.allied.munitions,
+      updated.axis.munitions,
+      updated.allied.momentum,
+      updated.axis.momentum,
+      camp.id
+    ]
+  );
+}
+
 // --- the turn ---------------------------------------------------------------
 
-export function resolveTurn(db: Db, world: World, campaignId: string): TurnReport {
+export function resolveTurn(
+  db: Db,
+  world: World,
+  campaignId: string,
+  options: TurnResolutionOptions = {}
+): TurnReport {
   const camp = getCampaign(db, campaignId);
+  const flownPilotIds = new Set(options.unavailablePilotIds ?? []);
+  const unavailableAircraftIds = new Set(options.unavailableAircraftIds ?? []);
   const turn = camp.turn + 1;
   const rng = rngFor(camp.seed, turn, "world");
   const newDate = addDays(camp.currentDate, camp.prefs.daysPerTurn);
@@ -248,14 +835,36 @@ export function resolveTurn(db: Db, world: World, campaignId: string): TurnRepor
     }
 
     // Ground war pressure: sortie balance + supply nudges the dynamic front offset.
+    const operationalCamp = getCampaign(db, campaignId);
+    applyHistoricalPilotTimeline(db, world, operationalCamp, newDate, turn, squadronNotes);
     let alliedSorties = 0, axisSorties = 0, alliedLosses = 0, axisLosses = 0;
     for (const sq of world.squadronsOnMap(camp.mapId)) {
-      const r = simulateSquadronDay(db, world, camp, sq.id, newDate, turn, rng.fork(sq.id), squadronNotes);
+      const r = simulateSquadronDay(
+        db,
+        world,
+        operationalCamp,
+        sq.id,
+        newDate,
+        turn,
+        rng.fork(sq.id),
+        squadronNotes,
+        flownPilotIds,
+        unavailableAircraftIds
+      );
       if (sq.side === "allied") { alliedSorties += r.sorties; alliedLosses += r.losses; }
       else { axisSorties += r.sorties; axisLosses += r.losses; }
     }
     const refreshed = getCampaign(db, campaignId);
-    const pressure = (alliedSorties - axisSorties) * 0.02 + (refreshed.supplyAllied - refreshed.supplyAxis) * 0.4 + rng.gauss() * 0.3;
+    const alliedReadiness =
+      (refreshed.supplyAllied + refreshed.fuelAllied + refreshed.munitionsAllied) / 3 +
+      refreshed.logisticsMomentumAllied * 0.1;
+    const axisReadiness =
+      (refreshed.supplyAxis + refreshed.fuelAxis + refreshed.munitionsAxis) / 3 +
+      refreshed.logisticsMomentumAxis * 0.1;
+    const pressure =
+      (alliedSorties - axisSorties) * 0.02 +
+      (alliedReadiness - axisReadiness) * 0.4 +
+      rng.gauss() * 0.3;
     frontShiftKm += Math.max(-2.5, Math.min(2.5, pressure));
     const map = world.map(camp.mapId);
     // Toward-axis pressure moves the front deeper into axis territory.
@@ -270,14 +879,44 @@ export function resolveTurn(db: Db, world: World, campaignId: string): TurnRepor
       headlines.push(`Air activity: ${alliedSorties + axisSorties} sorties flown across the sector, ${alliedLosses + axisLosses} aircraft lost.`);
     }
 
-    tickRepairs(db, camp, newDate, rng.fork("repairs"));
+    updateLogistics(
+      db,
+      refreshed,
+      newDate,
+      turn,
+      frontShiftKm,
+      {
+        allied: { sorties: alliedSorties, losses: alliedLosses },
+        axis: { sorties: axisSorties, losses: axisLosses }
+      },
+      rng.fork("logistics"),
+      squadronNotes
+    );
+    const repairCamp = getCampaign(db, campaignId);
+    tickRepairs(db, world, repairCamp, newDate, squadronNotes);
     tickTypeChanges(db, world, camp, newDate, turn);
-    requestReplacements(db, world, { ...camp, currentDate: newDate }, rng.fork("requests"));
-    deliverReplacements(db, world, camp, newDate, rng.fork("deliveries"), squadronNotes);
-    checkPromotionsAndAwards(db, world, camp, newDate, turn, headlines);
+    const logisticsCamp = getCampaign(db, campaignId);
+    requestReplacements(
+      db,
+      world,
+      { ...logisticsCamp, currentDate: newDate },
+      rng.fork("requests"),
+      squadronNotes
+    );
+    deliverReplacements(db, world, logisticsCamp, newDate, rng.fork("deliveries"), squadronNotes);
+    checkPromotionsAndAwards(db, world, logisticsCamp, newDate, turn, headlines);
 
-    // Player pilots recover a little fatigue on non-flying days.
-    db.run("UPDATE pilots SET fatigue = MAX(0, fatigue - 0.08) WHERE campaign_id=? AND is_player=1", [campaignId]);
+    // All living pilots recover only when they did not fly either the player
+    // sortie or an off-screen squadron sortie during this turn.
+    for (const row of db.all(
+      `SELECT id FROM pilots
+       WHERE campaign_id=? AND status IN ('active','wounded','leave')`,
+      [campaignId]
+    )) {
+      if (!flownPilotIds.has(String(row.id))) {
+        db.run("UPDATE pilots SET fatigue = MAX(0, fatigue - 0.08) WHERE id=?", [row.id]);
+      }
+    }
     db.run("UPDATE campaigns SET current_date=?, turn=? WHERE id=?", [newDate, turn, campaignId]);
   });
 

@@ -110,7 +110,11 @@ export function MapTab() {
   });
   const uiScale = view.width / W;
   const waypoints = draft?.plan.waypoints ?? [];
-  const canEdit = !!draft && (draft.status === "draft" || draft.status === "exported");
+  const canEdit = Boolean(
+    shell.dash?.missionPermissions.canEdit &&
+    draft &&
+    (draft.status === "draft" || draft.status === "exported")
+  );
   const waypoint = selectedWaypoint === null ? null : waypoints[selectedWaypoint] ?? null;
 
   const pointerToMap = (clientX: number, clientY: number): { px: number; py: number } => {
@@ -451,11 +455,11 @@ export function MapTab() {
                       key={index}
                       className={`wp-handle${locked ? " locked" : ""}`}
                       onPointerDown={(event) => {
-                        if (!canEdit) return;
                         event.preventDefault();
                         event.stopPropagation();
                         setSelectedWaypoint(index);
                         setSelectedFlight("player");
+                        if (!canEdit) return;
                         if (!locked) {
                           draggingWaypoint.current = index;
                           svgRef.current?.setPointerCapture(event.pointerId);
@@ -597,6 +601,7 @@ export function MapTab() {
                       <label className="f">
                         <span>Aircraft</span>
                         <input type="number" min={1} max={8} step={1} value={selectedAi.count}
+                          disabled={!canEdit}
                           onChange={(event) => mutateSelectedAi((flight) => {
                             flight.count = Math.max(1, Math.min(8, Number(event.target.value)));
                           })} />
@@ -604,6 +609,7 @@ export function MapTab() {
                       <label className="f">
                         <span>Skill - {Math.round(selectedAi.skill * 100)}%</span>
                         <input type="range" min={20} max={100} step={5}
+                          disabled={!canEdit}
                           value={Math.round(selectedAi.skill * 100)}
                           onChange={(event) => mutateSelectedAi((flight) => {
                             flight.skill = Number(event.target.value) / 100;
@@ -615,6 +621,7 @@ export function MapTab() {
                           min={imperial ? 500 : 150}
                           max={imperial ? 30000 : 9000}
                           step={imperial ? 100 : 50}
+                          disabled={!canEdit}
                           value={Math.round(altitudeToDisplay(selectedAi.route[0]?.altM ?? 0, units))}
                           onChange={(event) => mutateSelectedAi((flight) => {
                             const altitude = Math.round(altitudeFromDisplay(Number(event.target.value), units));
@@ -627,6 +634,7 @@ export function MapTab() {
                           min={imperial ? 90 : 150}
                           max={imperial ? 450 : 720}
                           step={imperial ? 5 : 10}
+                          disabled={!canEdit}
                           value={Math.round(speedToDisplay(selectedAi.route[0]?.speedKph ?? 0, units))}
                           onChange={(event) => mutateSelectedAi((flight) => {
                             const speed = Math.round(speedFromDisplay(Number(event.target.value), units));
@@ -638,6 +646,7 @@ export function MapTab() {
                       <label className="f">
                         <span>Start delay (seconds)</span>
                         <input type="number" min={0} max={1800} step={15}
+                          disabled={!canEdit}
                           value={selectedAmbient.startDelaySec}
                           onChange={(event) => mutateSelectedAi((flight) => {
                             if ("startDelaySec" in flight) {
@@ -678,6 +687,7 @@ export function MapTab() {
                     <label className="f">
                       <span>Label</span>
                       <input type="text" value={waypoint.label}
+                        disabled={!canEdit}
                         onChange={(event) => mutateWaypoint((point) => { point.label = event.target.value; })} />
                     </label>
                     <div className="cols c2 compact-fields">
@@ -685,7 +695,7 @@ export function MapTab() {
                         <span>Action</span>
                         <select
                           value={waypoint.action}
-                          disabled={coordinateLocked(waypoint)}
+                          disabled={!canEdit || coordinateLocked(waypoint)}
                           onChange={(event) => mutateWaypoint((point) => {
                             point.action = event.target.value as Waypoint["action"];
                           })}
@@ -704,6 +714,7 @@ export function MapTab() {
                           min={waypoint.action === "start" ? 0 : imperial ? 300 : 100}
                           max={imperial ? 30000 : 9000}
                           step={imperial ? 100 : 50}
+                          disabled={!canEdit}
                           value={Math.round(altitudeToDisplay(waypoint.altM, units))}
                           onChange={(event) => mutateWaypoint((point) => {
                             point.altM = Math.round(altitudeFromDisplay(Number(event.target.value), units));
@@ -715,6 +726,7 @@ export function MapTab() {
                           min={imperial ? 90 : 150}
                           max={imperial ? 450 : 720}
                           step={imperial ? 5 : 10}
+                          disabled={!canEdit}
                           value={Math.round(speedToDisplay(waypoint.speedKph, units))}
                           onChange={(event) => mutateWaypoint((point) => {
                             point.speedKph = Math.round(speedFromDisplay(Number(event.target.value), units));

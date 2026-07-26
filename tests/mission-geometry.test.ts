@@ -19,6 +19,8 @@ async function rhinelandCampaign(world: World, seed = 71): Promise<{ db: Db; id:
     squadronId: "us_352fg",
     seed
   });
+  // These tests force advanced strike profiles; qualify the fixture without weakening campaign gates.
+  db.run("UPDATE pilots SET career_points=30 WHERE campaign_id=? AND is_player=1", [id]);
   return { db, id };
 }
 

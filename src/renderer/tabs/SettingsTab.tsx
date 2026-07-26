@@ -143,10 +143,6 @@ export function SettingsTab() {
                     <span>up to {preview.maximumBomberFormation} aircraft</span>
                     <span className="k">Moving road convoys</span>
                     <span>{preview.convoyCount}</span>
-                    <span className="k">Front battle pockets</span>
-                    <span>{preview.frontBattleCount}</span>
-                    <span className="k">Front smoke columns</span>
-                    <span>{preview.frontSmokeColumnCount}</span>
                     <span className="k">Objective flak</span>
                     <span>up to {preview.objectiveAaaCount} guns</span>
                     <span className="k">Home field aircraft</span>

@@ -33,6 +33,8 @@ async function campaign(world: World, seed = 990): Promise<{ db: Db; id: string 
     squadronId: "us_352fg",
     seed
   });
+  // Airfield-strike scenery tests require the advanced Mustang and bomb load authorization.
+  db.run("UPDATE pilots SET career_points=30 WHERE campaign_id=? AND is_player=1", [id]);
   return { db, id };
 }
 
@@ -88,6 +90,8 @@ describe("airfield population planning", () => {
     expect(populations.filter((field) => field.side === "axis")).toHaveLength(enemyFields.length);
     expect(home.airfieldId).toBe("af_y29_asch");
     expect(home.staticAircraft).toHaveLength(home.staticBudget);
+    expect(home.staticAircraft.length).toBeGreaterThanOrEqual(18);
+    expect(home.parkingSlots.some((slot) => slot.source === "taxi_dispersal")).toBe(true);
     expect(new Set(home.staticAircraft.map((aircraft) => aircraft.slotId)).size)
       .toBe(home.staticAircraft.length);
     const supportKinds = home.support.map((item) => item.kind);
@@ -102,6 +106,7 @@ describe("airfield population planning", () => {
       "windsock",
       "searchlight"
     ]));
+    expect(home.support.filter((item) => item.kind === "ammunition").length).toBeGreaterThanOrEqual(3);
 
     for (const population of populations) {
       const field = world.airfield(population.airfieldId);

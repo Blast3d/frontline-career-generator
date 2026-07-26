@@ -102,8 +102,22 @@ export class World {
   squadronAirfield(sq: SquadronDef, date: string): Airfield {
     return this.airfield(this.effective(sq.basing, date).airfieldId);
   }
+  squadronAircraftAllocations(sq: SquadronDef, date: string): SquadronDef["aircraft"] {
+    const active = sq.aircraft.filter((entry) => {
+      const type = this.aircraftType(entry.typeId);
+      return cmpIso(entry.from, date) <= 0 &&
+        (!entry.to || cmpIso(date, entry.to) <= 0) &&
+        cmpIso(type.availableFrom, date) <= 0 &&
+        (!type.availableTo || cmpIso(date, type.availableTo) <= 0);
+    });
+    if (active.length) return active;
+    return [this.effective(sq.aircraft, date)];
+  }
   squadronAircraftType(sq: SquadronDef, date: string): AircraftType {
-    return this.aircraftType(this.effective(sq.aircraft, date).typeId);
+    const primary = [...this.squadronAircraftAllocations(sq, date)].sort((a, b) =>
+      b.share - a.share || cmpIso(b.from, a.from)
+    )[0];
+    return this.aircraftType(primary.typeId);
   }
   frontLine(mapId: string, date: string): Pt[] {
     const set = this.ds.frontlines.find((f) => f.mapId === mapId);

@@ -409,13 +409,15 @@
         "id": 12,
         "name": "10 \u00d7 M8 rockets",
         "kind": "rockets",
-        "wmMask": 4097
+        "wmMask": 4097,
+        "meritRequired": 14
       },
       {
         "id": 16,
         "name": "2 \u00d7 500 lb + 6 \u00d7 M8 rockets",
         "kind": "mixed",
-        "wmMask": 65537
+        "wmMask": 65537,
+        "meritRequired": 28
       }
     ],
     "availableFrom": "1944-08-01"
@@ -444,7 +446,8 @@
         "id": 4,
         "name": "2 \u00d7 500 lb bombs",
         "kind": "bombs",
-        "wmMask": 17
+        "wmMask": 17,
+        "meritRequired": 10
       }
     ],
     "availableFrom": "1944-09-01"
@@ -620,7 +623,8 @@
         "id": 2,
         "name": "2 \u00d7 500 lb bombs",
         "kind": "bombs",
-        "wmMask": 5
+        "wmMask": 5,
+        "meritRequired": 10
       }
     ],
     "availableFrom": "1943-12-01"

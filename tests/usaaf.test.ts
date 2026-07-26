@@ -20,6 +20,10 @@ function usCampaign(db: Db, world: World, seed = 44, start = "1944-12-15", squad
   });
 }
 
+function qualifyPlayerForAdvancedEquipment(db: Db, campaignId: string): void {
+  db.run("UPDATE pilots SET career_points=30 WHERE campaign_id=? AND is_player=1", [campaignId]);
+}
+
 describe("USAAF theater", () => {
   let world: World;
   beforeAll(() => { world = new World(loadDatasetPack(PACK_DIR)); });
@@ -29,11 +33,58 @@ describe("USAAF theater", () => {
     const id = usCampaign(db, world);
     const player = pilotsOf(db, id).find((p) => p.isPlayer)!;
     expect(player.rankId).toBe("flight_officer");
+    expect(player.flightPosition).toBe("wingman");
     const ladder = world.ranksFor("usaaf").ranks.map((r) => r.name);
     expect(ladder).toEqual([
       "Flight Officer", "Second Lieutenant", "First Lieutenant", "Captain",
       "Major", "Lieutenant Colonel", "Colonel"
     ]);
+  });
+
+  it("seeds verified historical pilots, unique ordinary names, and an AI-led first flight", async () => {
+    const db = await Db.open(null);
+    const id = usCampaign(db, world, 441);
+    qualifyPlayerForAdvancedEquipment(db, id);
+    const pilots = pilotsOf(db, id);
+    const names = pilots.map((pilot) => pilot.name);
+
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toEqual(expect.arrayContaining([
+      "George E. Preddy Jr.",
+      "John C. Meyer",
+      "Glenn T. Eagleston",
+      "Karl Borris",
+      "Hans Dortenmann",
+      "Robert Wei\u00df"
+    ]));
+    expect(names).not.toEqual(expect.arrayContaining(["D. Whitmore", "W. Hartwig", "G. Mercer"]));
+
+    const preddy = pilots.find((pilot) => pilot.aceRef === "hist_george_preddy")!;
+    expect(preddy.victories).toBe(25);
+    expect(preddy.flightPosition).toBe("squadron_commander");
+
+    const first = generateMission(db, world, id, {});
+    expect(first.plan.crew[0].isPlayerSeat).toBe(false);
+    expect(first.plan.crew[0].flightPosition).toBe("squadron_commander");
+    const playerSeat = first.plan.crew.find((slot) => slot.isPlayerSeat)!;
+    expect(first.plan.crew.indexOf(playerSeat)).toBeGreaterThan(0);
+
+    db.run("UPDATE aircraft SET status='destroyed' WHERE id=?", [playerSeat.aircraftId]);
+    const second = generateMission(db, world, id, { reroll: 1 });
+    expect(second.plan.crew.find((slot) => slot.isPlayerSeat)?.aircraftId).not.toBe(playerSeat.aircraftId);
+  });
+
+  it("applies dated historical pilot losses instead of keeping aces immortal", async () => {
+    const db = await Db.open(null);
+    const id = usCampaign(db, world, 442, "1944-12-25");
+    expect(pilotsOf(db, id).find((pilot) => pilot.aceRef === "hist_george_preddy")?.status).toBe("active");
+
+    resolveTurn(db, world, id);
+
+    const preddy = pilotsOf(db, id).find((pilot) => pilot.aceRef === "hist_george_preddy")!;
+    expect(preddy.status).toBe("kia");
+    expect(db.all("SELECT title FROM events WHERE campaign_id=?", [id])
+      .some((event) => String(event.title).includes("George E. Preddy Jr. killed in action"))).toBe(true);
   });
 
   it("generates a valid default P-51D mission with US country codes in the mission file", async () => {
@@ -84,6 +135,7 @@ describe("USAAF theater", () => {
   it("exports a standalone P-51D mission without importing unrelated generated scenery", async () => {
     const db = await Db.open(null);
     const id = usCampaign(db, world, 45);
+    qualifyPlayerForAdvancedEquipment(db, id);
     const draft = generateMission(db, world, id, { forceTemplateId: "t_artillery" });
     const il2Root = fs.mkdtempSync(path.join(os.tmpdir(), "fcg-il2-"));
     const missionDir = path.join(il2Root, "data", "Missions");
@@ -146,7 +198,8 @@ describe("USAAF theater", () => {
     // Try several seeds until a strike profile with ground objects appears.
     for (let seed = 50; seed < 60; seed++) {
       const db = await Db.open(null);
-      const id = usCampaign(db, world, seed);
+      const id = usCampaign(db, world, seed, "1944-12-15", "us_404fg");
+      qualifyPlayerForAdvancedEquipment(db, id);
       const draft = generateMission(db, world, id, { forceTemplateId: "t_convoy" });
       const targets = draft.plan.groundObjects.filter((g) => g.role === "target");
       if (!targets.length) continue;
@@ -176,34 +229,41 @@ describe("USAAF theater", () => {
     }
   });
 
-  it("both P-51 versions from the game are selectable on the US side", async () => {
+  it("both P-51 versions from the game are allocated and merit-selectable on the US side", async () => {
     // Every Mustang module in Great Battles is present with the right content pack.
     const b5 = world.aircraftType("p51b5");
     const d15 = world.aircraftType("p51d15");
     expect(b5.contentPack).toBe("BON");
     expect(d15.contentPack).toBe("BOBP");
-    // Each is flown by a selectable USAAF squadron at the campaign's opening date.
-    const flownAtStart = world.ds.squadrons
+    // Both variants are present in active USAAF allocations at the campaign's opening date.
+    const allocatedAtStart = world.ds.squadrons
       .filter((s) => s.service === "usaaf")
-      .map((s) => world.squadronAircraftType(s, "1944-12-15").id);
-    expect(flownAtStart).toContain("p51b5");
-    expect(flownAtStart).toContain("p51d15");
+      .flatMap((s) => world.squadronAircraftAllocations(s, "1944-12-15"))
+      .map((allocation) => allocation.typeId);
+    expect(allocatedAtStart).toContain("p51b5");
+    expect(allocatedAtStart).toContain("p51d15");
 
-    // A campaign in the 354th starts on the B-model and the plan validates with BON owned.
+    // The mixed 352nd inventory issues a new pilot the B-model, then the D-model at merit 30.
     const db = await Db.open(null);
     const id = createCampaign(db, world, {
       name: "Pioneer Test", datasetId: "base", mapId: "rheinland",
-      startDate: "1944-12-15", playerName: "S. Reed", squadronId: "us_354fg", seed: 48
+      startDate: "1944-12-15", playerName: "S. Reed", squadronId: "us_352fg", seed: 48
     });
     const draft = generateMission(db, world, id, {});
-    expect(draft.plan.aircraftTypeId).toBe("p51b5");
+    expect(draft.plan.crew.find((slot) => slot.isPlayerSeat)?.aircraftTypeId).toBe("p51b5");
     const issues = validatePlan(world, draft.plan, "rheinland", ["BOS", "BOBP", "BON"]);
     expect(issues.filter((i) => i.level === "error")).toEqual([]);
     expect(previewMissionText(world, draft, "rheinland")).toContain("p51b5.txt");
+    qualifyPlayerForAdvancedEquipment(db, id);
+    const advancedDraft = generateMission(db, world, id, { reroll: 1 });
+    expect(advancedDraft.plan.crew.find((slot) => slot.isPlayerSeat)?.aircraftTypeId).toBe("p51d15");
 
-    // Dated re-equipment: the Pioneer Mustangs move to the D-15 in February 1945.
+    // The 354th flies Thunderbolts through 15 February, then returns to a Mustang mix.
     const sq354 = world.squadron("us_354fg");
-    expect(world.squadronAircraftType(sq354, "1945-01-20").id).toBe("p51b5");
-    expect(world.squadronAircraftType(sq354, "1945-02-05").id).toBe("p51d15");
+    expect(world.squadronAircraftType(sq354, "1945-01-20").id).toBe("p47d28");
+    expect(world.squadronAircraftType(sq354, "1945-02-15").id).toBe("p47d28");
+    expect(world.squadronAircraftType(sq354, "1945-02-16").id).toBe("p51d15");
+    expect(world.squadronAircraftAllocations(sq354, "1945-02-16").map((entry) => entry.typeId))
+      .toEqual(expect.arrayContaining(["p51b5", "p51d15"]));
   });
 });

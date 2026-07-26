@@ -53,6 +53,42 @@ describe("campaign + mission pipeline", () => {
     expect([c.templateId, c.plan.target.x]).not.toEqual([a.templateId, a.plan.target.x]);
   });
 
+  it("replaces a rerolled request with a fresh recommended draft", async () => {
+    const db = await Db.open(null);
+    const id = newCampaign(db, world, 17);
+    db.run(
+      `UPDATE pilots
+       SET flight_position='squadron_commander'
+       WHERE id=(SELECT pilot_id FROM personas WHERE campaign_id=? AND is_primary=1)`,
+      [id]
+    );
+
+    const recommended = generateMission(db, world, id);
+    const requested = generateMission(db, world, id, { requestedTemplateId: "t_patrol" });
+    expect(requested.templateId).toBe("t_patrol");
+    const recommendedAgain = generateMission(db, world, id);
+
+    const rows = db.all(
+      "SELECT id, seed, status FROM missions WHERE campaign_id=? ORDER BY rowid",
+      [id]
+    );
+    expect(rows.map((row) => String(row.status))).toEqual(["scrubbed", "scrubbed", "draft"]);
+    expect(new Set(rows.map((row) => Number(row.seed))).size).toBe(3);
+    expect(recommendedAgain.id).not.toBe(requested.id);
+    expect(recommendedAgain.id).not.toBe(recommended.id);
+    expect(currentDraft(db, id)?.id).toBe(recommendedAgain.id);
+    expect(recommendedAgain.rationale.some((item) =>
+      item.factor === "Pilot request" ||
+      item.factor === "Request granted" ||
+      item.factor === "Request not granted"
+    )).toBe(false);
+
+    expect(() =>
+      generateMission(db, world, id, { requestedTemplateId: "t_recon" })
+    ).toThrow(/unavailable/);
+    expect(currentDraft(db, id)?.id).toBe(recommendedAgain.id);
+  });
+
   it("selection excludes templates the ceiling forbids and honors force override", async () => {
     const db = await Db.open(null);
     const id = newCampaign(db, world, 5);
@@ -68,6 +104,9 @@ describe("campaign + mission pipeline", () => {
 
     const forced = selectMission(db, world, id, "vvs_237iap", badWeather, new Rng(1), "t_patrol");
     expect(forced.template.id).toBe("t_patrol");
+    expect(() =>
+      selectMission(db, world, id, "vvs_237iap", badWeather, new Rng(1), "t_recon")
+    ).toThrow(/unavailable/);
   });
 
   it("draft plan validates and the mission text has the required blocks", async () => {
@@ -109,20 +148,29 @@ describe("campaign + mission pipeline", () => {
     // Service vehicles may use AI level 0; exactly one plane is player-controlled.
     const planeBlocks = text.match(/^Plane\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [];
     expect(planeBlocks.filter((candidate) => candidate.includes("AILevel = 0;"))).toHaveLength(1);
-    // Waypoints control the flight leader, with wingmen linked to that leader.
+    // Waypoints control the appointed commander, with the new player linked as a wingman.
+    expect(draft.plan.crew[0].isPlayerSeat).toBe(false);
+    expect(draft.plan.crew[0].flightPosition).toBe("squadron_commander");
+    const commandSlot = draft.plan.crew[0];
+    const leaderPlane = planeBlocks.find((candidate) =>
+      candidate.includes(`Name = "${commandSlot.pilotName} ${commandSlot.marking}";`)
+    )!;
+    const leaderPlaneId = Number(leaderPlane.match(/^\s*Index = (\d+);$/m)?.[1]);
+    const leaderEntityId = Number(leaderPlane.match(/^\s*LinkTrId = (\d+);$/m)?.[1]);
     const playerPlane = planeBlocks.find((candidate) => candidate.includes("AILevel = 0;"))!;
     const playerPlaneId = Number(playerPlane.match(/^\s*Index = (\d+);$/m)?.[1]);
-    const leaderEntityId = Number(playerPlane.match(/^\s*LinkTrId = (\d+);$/m)?.[1]);
+    const playerEntityId = Number(playerPlane.match(/^\s*LinkTrId = (\d+);$/m)?.[1]);
     const entityBlocks = text.match(/^MCU_TR_Entity\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [];
     const leaderEntity = entityBlocks.find((candidate) =>
       candidate.includes(`Index = ${leaderEntityId};`)
     )!;
     expect(leaderEntity).toContain("Targets = [];");
-    expect(leaderEntity).toContain(`MisObjID = ${playerPlaneId};`);
-    expect(entityBlocks.some((candidate) =>
-      candidate.includes(`Targets = [${leaderEntityId}];`) &&
-      !candidate.includes(`MisObjID = ${playerPlaneId};`)
-    )).toBe(true);
+    expect(leaderEntity).toContain(`MisObjID = ${leaderPlaneId};`);
+    const playerEntity = entityBlocks.find((candidate) =>
+      candidate.includes(`Index = ${playerEntityId};`)
+    )!;
+    expect(playerEntity).toContain(`Targets = [${leaderEntityId}];`);
+    expect(playerEntity).toContain(`MisObjID = ${playerPlaneId};`);
     expect(text).toMatch(new RegExp(`MCU_Waypoint[\\s\\S]*?Objects = \\[${leaderEntityId}\\];`));
     const waypointBlocks = text.match(/^MCU_Waypoint\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [];
     const missionNumber = (value: number) => Number.isInteger(value) ? String(value) : value.toFixed(3);

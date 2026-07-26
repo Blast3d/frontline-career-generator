@@ -1,8 +1,10 @@
 import React, { useContext, useEffect, useMemo, useState } from "react";
 import { call, pct } from "../api.js";
 import { ShellCtx } from "../App.js";
-import { Panel, Bar, statusChip } from "../ui.js";
+import { Panel, Bar, Chip, statusChip } from "../ui.js";
 import type { PilotRow } from "../../core/campaign/state.js";
+import { flightPositionLabel } from "../../core/campaign/career.js";
+import { equipmentMerit } from "../../core/campaign/equipment.js";
 
 export function RosterTab() {
   const shell = useContext(ShellCtx);
@@ -42,17 +44,21 @@ export function RosterTab() {
         }>
           <div style={{ maxHeight: 560, overflow: "auto" }}>
             <table className="grid">
-              <thead><tr><th>Name</th><th>Unit</th><th>Rank</th><th>Status</th><th>Sorties</th><th>Victories</th><th>Fatigue</th></tr></thead>
+              <thead><tr><th>Name</th><th>Unit</th><th>Rank</th><th>Position</th><th>Status</th><th>Sorties</th><th>Victories</th><th>Fatigue</th></tr></thead>
               <tbody>
                 {list.map((p) => (
                   <tr key={p.id} className={sel?.id === p.id ? "sel" : ""} onClick={() => setSel(p)} style={{ cursor: "pointer" }}>
-                    <td>{p.isPlayer ? <b>{p.name} ★</b> : p.name}</td>
+                    <td>
+                      {p.isPlayer ? <b>{p.name} ★</b> : p.name}
+                      {p.isAce && <> <Chip kind="warn">ACE</Chip></>}
+                    </td>
                     <td className="small dim">{squads.find((b) => b.squadron.id === p.squadronId)?.squadron.code ?? p.squadronId}</td>
                     <td className="small mono">{p.rankId}</td>
+                    <td className="small">{flightPositionLabel(p.flightPosition)}</td>
                     <td>{statusChip(p.status)}</td>
                     <td className="mono">{p.sorties}</td>
                     <td className="mono">{p.victories}{p.groundVictories ? ` +${p.groundVictories}g` : ""}</td>
-                    <td><Bar v={p.fatigue} warnBelow={0.99} badBelow={0.2} /></td>
+                    <td><Bar v={p.fatigue} warnAbove={0.55} badAbove={0.8} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -64,17 +70,27 @@ export function RosterTab() {
             <div>
               <div className="kv">
                 <span className="k">Name</span><span>{sel.name}{sel.isPlayer ? " (you)" : ""}</span>
+                <span className="k">Combat distinction</span>
+                <span>{sel.isAce ? <Chip kind="warn">ACE</Chip> : "Not yet an ace"}</span>
+                {sel.aceSince && <><span className="k">Ace since</span><span className="small">{sel.aceSince}</span></>}
                 <span className="k">Rank</span><span className="mono small">{sel.rankId}</span>
+                <span className="k">Flight position</span><span>{flightPositionLabel(sel.flightPosition)}</span>
                 <span className="k">Status</span><span>{statusChip(sel.status)}</span>
                 <span className="k">Skill</span><span><Bar v={sel.skill} /> {pct(sel.skill)}</span>
-                <span className="k">Fatigue</span><span><Bar v={sel.fatigue} /> {pct(sel.fatigue)}</span>
+                <span className="k">Fatigue</span><span><Bar v={sel.fatigue} warnAbove={0.55} badAbove={0.8} /> {pct(sel.fatigue)}</span>
                 <span className="k">Sorties</span><span className="mono">{sel.sorties}</span>
+                <span className="k">Simulated sorties</span><span className="mono">{sel.simulatedSorties}</span>
+                <span className="k">Mission successes</span><span className="mono">{sel.missionSuccesses}</span>
+                <span className="k">Lead sorties</span><span className="mono">{sel.leadSorties}</span>
+                <span className="k">Career points</span><span className="mono">{sel.careerPoints}</span>
+                <span className="k">Equipment merit</span><span className="mono">{equipmentMerit(sel)}</span>
+                <span className="k">Integrity strikes</span><span className="mono">{sel.integrityStrikes}</span>
                 <span className="k">Victories</span><span className="mono">{sel.victories} air · {sel.groundVictories} ground · {sel.claimsDenied} denied</span>
                 <span className="k">Wounds</span><span className="mono">{sel.wounds}</span>
                 <span className="k">Awards</span><span className="small">{sel.awards.length ? sel.awards.join(", ") : "—"}</span>
                 <span className="k">Joined</span><span className="small">{sel.joinedDate}</span>
               </div>
-              {sel.aceRef && <p className="small dim" style={{ marginTop: 8 }}>A known name on this front — treat the record with respect.</p>}
+              {sel.aceRef && <p className="small dim" style={{ marginTop: 8 }}>Historical pilot record.</p>}
             </div>
           )}
         </Panel>

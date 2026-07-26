@@ -24,6 +24,7 @@ export function NewCampaign() {
   const [squadronId, setSquadronId] = useState("");
   const [name, setName] = useState("");
   const [pilot, setPilot] = useState("");
+  const [startAsFlightLeader, setStartAsFlightLeader] = useState(false);
   const [mode, setMode] = useState<"single" | "coop">("single");
   const [length, setLength] = useState<"short" | "medium" | "realistic">("medium");
   const [unitSystem, setUnitSystem] = useState<UnitSystem>("metric");
@@ -66,6 +67,7 @@ export function NewCampaign() {
         name: name || "My Campaign",
         mapId, squadronId,
         pilotName: pilot || undefined,
+        startAsFlightLeader,
         mode,
         prefs: { lengthPreset: length, unitSystem }
       });
@@ -128,6 +130,14 @@ export function NewCampaign() {
         </label>
         <label className="f"><span>Your pilot's name (blank = period-appropriate random)</span>
           <input type="text" value={pilot} onChange={(e) => setPilot(e.target.value)} />
+        </label>
+        <label className="checkline">
+          <input
+            type="checkbox"
+            checked={startAsFlightLeader}
+            onChange={(e) => setStartAsFlightLeader(e.target.checked)}
+          />
+          Start as flight leader
         </label>
         <div className="cols c3">
           <label className="f"><span>Mode</span>

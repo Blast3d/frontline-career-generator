@@ -311,7 +311,6 @@ export function buildMissionFile(
   const season = seasonOf(plan.date);
   const seasonDef = map.seasons[season] ?? Object.values(map.seasons)[0];
   const sq = world.squadron(plan.squadronId);
-  const type = world.aircraftType(plan.aircraftTypeId);
   const landingField = plan.landingField ?? plan.homeField;
   const ids = new Ids();
   const lc: string[] = [];
@@ -846,6 +845,20 @@ export function buildMissionFile(
 
   const homeData = world.airfield(plan.homeField.id);
   const homeParking = airfieldParking(homeData);
+  const fieldService = plan.fieldService ?? {
+    repairAvailable: true,
+    rehealAvailable: true,
+    rearmAvailable: true,
+    refuelAvailable: true,
+    repairTimeSec: 1,
+    rehealTimeSec: 1,
+    rearmTimeSec: 1,
+    refuelTimeSec: 1,
+    radiusM: 300,
+    startingFuelFraction: 0.75,
+    label: "FIELD SERVICE | REPAIR / REARM / REFUEL",
+    description: `Service point at ${homeData.name}; operate within 300 m of the marker.`
+  };
   const plannedServicePosition = populationByAirfield
     .get(homeData.id)
     ?.support.find((item) => item.kind === "fuel" && item.label === "fuel truck");
@@ -871,7 +884,7 @@ export function buildMissionFile(
     const serviceIconIdx = ids.take();
     parts.push(
       block("Vehicle", [
-        ["Name", q(`${homeData.name} refuel rearm service`)],
+        ["Name", q(`${homeData.name} repair rearm refuel service`)],
         ["Index", serviceVehicleIdx],
         ["LinkTrId", serviceEntityIdx],
         ["XPos", servicePosition.x], ["YPos", homeParking.y], ["ZPos", servicePosition.z],
@@ -897,15 +910,15 @@ export function buildMissionFile(
         ["Fuel", 1],
         ["Callnum", 0],
         ["Skin", q("")],
-        ["RepairFriendlies", 1],
-        ["RehealFriendlies", 1],
-        ["RearmFriendlies", 1],
-        ["RefuelFriendlies", 1],
-        ["RepairTime", 1],
-        ["RehealTime", 1],
-        ["RearmTime", 1],
-        ["RefuelTime", 1],
-        ["MaintenanceRadius", 75],
+        ["RepairFriendlies", fieldService.repairAvailable ? 1 : 0],
+        ["RehealFriendlies", fieldService.rehealAvailable ? 1 : 0],
+        ["RearmFriendlies", fieldService.rearmAvailable ? 1 : 0],
+        ["RefuelFriendlies", fieldService.refuelAvailable ? 1 : 0],
+        ["RepairTime", fieldService.repairTimeSec],
+        ["RehealTime", fieldService.rehealTimeSec],
+        ["RearmTime", fieldService.rearmTimeSec],
+        ["RefuelTime", fieldService.refuelTimeSec],
+        ["MaintenanceRadius", fieldService.radiusM],
         ["TCode", q("")],
         ["TCodeColor", q("")]
       ]),
@@ -927,8 +940,8 @@ export function buildMissionFile(
         ["XPos", servicePosition.x], ["YPos", homeParking.y], ["ZPos", servicePosition.z],
         ["XOri", 0], ["YOri", 0], ["ZOri", 0],
         ["Enabled", 1],
-        ["LCName", lcId("FIELD SERVICE | REARM / REFUEL")],
-        ["LCDesc", lcId(`Service point at ${homeData.name}.`)],
+        ["LCName", lcId(fieldService.label)],
+        ["LCDesc", lcId(fieldService.description)],
         ["IconId", MAP_ICON_WAYPOINT],
         ["RColor", 0],
         ["GColor", 160],
@@ -949,12 +962,13 @@ export function buildMissionFile(
     const planeIdx = ids.take();
     const entIdx = ids.take();
     flightEntities.push(entIdx);
+    const slotType = world.aircraftType(slot.aircraftTypeId ?? plan.aircraftTypeId);
     const offsetBack = i * 120;
     const offsetSide = (i % 2 === 0 ? 1 : -1) * Math.ceil(i / 2) * 90;
     const rad = (startHeading * Math.PI) / 180;
     const px = wp0.x - Math.cos(rad) * offsetBack - Math.sin(rad) * offsetSide;
     const pz = wp0.z - Math.sin(rad) * offsetBack + Math.cos(rad) * offsetSide;
-    const payload = type.payloads.find((p) => p.id === slot.payloadId) ?? type.payloads[0];
+    const payload = slotType.payloads.find((p) => p.id === slot.payloadId) ?? slotType.payloads[0];
     const ai = slot.isPlayerSeat ? 0 : Math.max(1, Math.min(3, Math.round(1 + sq.quality * 2)));
     const tCode = code(slot.marking, String(i + 1));
     const tCodeColor = sq.side === "axis" ? "000" : "111";
@@ -967,8 +981,8 @@ export function buildMissionFile(
         ["LinkTrId", entIdx],
         ["XPos", px], ["YPos", startAlt], ["ZPos", pz],
         ["XOri", 0], ["YOri", startHeading], ["ZOri", 0],
-        ["Script", q(type.script)],
-        ["Model", q(type.model)],
+        ["Script", q(slotType.script)],
+        ["Model", q(slotType.model)],
         ["Country", country],
         ["Desc", q("")],
         ["Skin", q("")],
@@ -986,7 +1000,7 @@ export function buildMissionFile(
         ["AiRTBDecision", 1],
         ["DeleteAfterDeath", 1],
         ["Spotter", -1],
-        ["Fuel", 0.75],
+        ["Fuel", fieldService.startingFuelFraction],
         ["TCode", q(tCode)],
         ["TCodeColor", q(tCodeColor)]
       ]),
@@ -1005,6 +1019,9 @@ export function buildMissionFile(
   const leaderEnt = flightEntities[0];
   const routeWps = plan.waypoints.slice(1);
   const wpIdx: number[] = routeWps.map(() => ids.take());
+  const playerCoverCommandIdx = plan.playerCover ? ids.take() : undefined;
+  const playerCoverForceCompleteIdx = plan.playerCover ? ids.take() : undefined;
+  const playerCoverTimerIdx = plan.playerCover ? ids.take() : undefined;
   const objectiveIdx = ids.take();
   const groundObjectiveKinds = new Set([
     "ground_units", "convoy", "artillery", "rail", "bridge", "shipping", "airfield"
@@ -1044,6 +1061,15 @@ export function buildMissionFile(
 
   routeWps.forEach((wp, i) => {
     const targets = i < routeWps.length - 1 ? [wpIdx[i + 1]] : [];
+    const fullRouteIndex = i + 1;
+    if (
+      plan.playerCover &&
+      fullRouteIndex === plan.playerCover.startWaypointIndex &&
+      playerCoverCommandIdx !== undefined &&
+      playerCoverTimerIdx !== undefined
+    ) {
+      targets.splice(0, targets.length, playerCoverCommandIdx, playerCoverTimerIdx);
+    }
     if (i === ingressWaypoint) targets.push(ingressMessageIdx);
     if (
       !airCombatObjective &&
@@ -1235,6 +1261,13 @@ export function buildMissionFile(
         group,
         { r: 45, g: 150, b: 255 }
       );
+    } else if (group.purpose === "friendly_strike") {
+      pushActivityIcon(
+        `FRIENDLY STRIKE TARGET | ${group.count} AIRCRAFT`,
+        "The escorted friendly strike formation is assigned to attack this objective.",
+        group,
+        { r: 45, g: 180, b: 120 }
+      );
     } else if (
       group.purpose === "enemy_fighter_sortie" ||
       group.purpose === "enemy_scramble" ||
@@ -1284,9 +1317,24 @@ export function buildMissionFile(
   }
   for (const objects of convoyGroups.values()) {
     const leader = objects[0];
+    const category = leader.movement?.category;
+    const label = category === "supply_logistics"
+      ? "MOVING SUPPLY AND LOGISTICS COLUMN"
+      : category === "personnel"
+      ? "MOVING PERSONNEL COLUMN"
+      : category === "armored_detachment"
+      ? "MOVING ARMORED BATTALION DETACHMENT"
+      : "MOVING ROAD CONVOY";
+    const description = category === "supply_logistics"
+      ? "A supply and logistics column with mobile air defense is moving through this sector."
+      : category === "personnel"
+      ? "A personnel transport column with mobile air defense is moving through this sector."
+      : category === "armored_detachment"
+      ? "A tank battalion detachment with supporting transport and mobile air defense is moving through this sector."
+      : "A road column is moving through this sector.";
     pushActivityIcon(
-      "MOVING ROAD CONVOY",
-      "A road column is moving through this sector.",
+      label,
+      description,
       leader,
       leader.side === sq.side
         ? { r: 65, g: 165, b: 105 }
@@ -1479,12 +1527,14 @@ export function buildMissionFile(
     const headingRad = (heading * Math.PI) / 180;
     const flightEntities: number[] = [];
     const usesBombEgressSequence =
-      flight.purpose === "enemy_bombing_raid" && flight.attack.mode === "ground";
+      flight.attack.mode === "ground" &&
+      (flight.purpose === "enemy_bombing_raid" || flight.purpose === "friendly_strike");
     const bingoBombsCounterIdx = usesBombEgressSequence ? ids.take() : undefined;
     const takeoffCommandIdx = groundField ? ids.take() : undefined;
     const firstGroundWaypointIdx = groundField ? ids.take() : undefined;
     const purposeName: Record<typeof flight.purpose, string> = {
       friendly_patrol: "Friendly patrol",
+      friendly_strike: "Friendly strike",
       enemy_fighter_sortie: "Independent fighter sortie",
       enemy_scramble: "Airfield alert scramble",
       enemy_bombing_raid: "Bombing raid",
@@ -1499,13 +1549,21 @@ export function buildMissionFile(
       const formationRow = Math.ceil(i / 2);
       const offsetBack = groundField
         ? formationRow * 55
-        : formationRow * (flight.purpose === "enemy_bombing_raid" ? 180 : 150);
+        : formationRow * (
+            flight.purpose === "enemy_bombing_raid" || flight.purpose === "friendly_strike"
+              ? 180
+              : 150
+          );
       const offsetSide = i === 0
         ? 0
         : (i % 2 === 0 ? 1 : -1) * (
             groundField
               ? 12
-              : formationRow * (flight.purpose === "enemy_bombing_raid" ? 220 : 180)
+              : formationRow * (
+                  flight.purpose === "enemy_bombing_raid" || flight.purpose === "friendly_strike"
+                    ? 220
+                    : 180
+                )
           );
       const x = start.x - Math.cos(headingRad) * offsetBack - Math.sin(headingRad) * offsetSide;
       const z = start.z - Math.sin(headingRad) * offsetBack + Math.cos(headingRad) * offsetSide;
@@ -1635,7 +1693,7 @@ export function buildMissionFile(
           ["Objects", `[${flightEntities[0]}]`],
           ["XPos", waypoint.x], ["YPos", waypoint.altM], ["ZPos", waypoint.z],
           ["XOri", 0], ["YOri", 0], ["ZOri", 0],
-          ["Area", flight.purpose === "enemy_bombing_raid" ? 1200 : 1800],
+          ["Area", flight.attack.mode === "ground" ? 1200 : 1800],
           ["Speed", Math.round(waypoint.speedKph)],
           ["Priority", 1]
         ])
@@ -1917,6 +1975,55 @@ export function buildMissionFile(
     );
   });
 
+  if (
+    plan.playerCover &&
+    playerCoverCommandIdx !== undefined &&
+    playerCoverForceCompleteIdx !== undefined &&
+    playerCoverTimerIdx !== undefined
+  ) {
+    const coverTargetEntity = ambientLeaderByFlightId.get(plan.playerCover.targetFlightId);
+    const coverPoint = plan.waypoints[plan.playerCover.startWaypointIndex];
+    const resumePoint = plan.waypoints[plan.playerCover.resumeWaypointIndex];
+    const resumeWaypointIdx = wpIdx[plan.playerCover.resumeWaypointIndex - 1];
+    if (coverTargetEntity && coverPoint && resumePoint && resumeWaypointIdx) {
+      parts.push(
+        block("MCU_CMD_Cover", [
+          ["Index", playerCoverCommandIdx],
+          ["Name", q("Player flight cover friendly strike")],
+          ["Desc", q("")],
+          ["Targets", `[${coverTargetEntity}]`],
+          ["Objects", `[${leaderEnt}]`],
+          ["XPos", coverPoint.x], ["YPos", coverPoint.altM], ["ZPos", coverPoint.z],
+          ["XOri", 0], ["YOri", 0], ["ZOri", 0],
+          ["CoverGroup", 1],
+          ["Priority", 1]
+        ]),
+        block("MCU_CMD_ForceComplete", [
+          ["Index", playerCoverForceCompleteIdx],
+          ["Name", q("Player escort duty complete")],
+          ["Desc", q("")],
+          ["Targets", "[]"],
+          ["Objects", `[${leaderEnt}]`],
+          ["XPos", resumePoint.x], ["YPos", resumePoint.altM], ["ZPos", resumePoint.z],
+          ["XOri", 0], ["YOri", 0], ["ZOri", 0],
+          ["Priority", 2],
+          ["EmergencyOrdnanceDrop", 0]
+        ]),
+        block("MCU_Timer", [
+          ["Index", playerCoverTimerIdx],
+          ["Name", q("Friendly strike cover duration")],
+          ["Desc", q("")],
+          ["Targets", idList([playerCoverForceCompleteIdx, resumeWaypointIdx])],
+          ["Objects", "[]"],
+          ["XPos", coverPoint.x], ["YPos", coverPoint.altM], ["ZPos", coverPoint.z],
+          ["XOri", 0], ["YOri", 0], ["ZOri", 0],
+          ["Time", Math.max(60, plan.playerCover.durationSec)],
+          ["Random", 100]
+        ])
+      );
+    }
+  }
+
   const aaaEntities: number[] = [];
   const ambientBattleEntities = new Map<string, { allied: number[]; axis: number[] }>();
   const airfieldDefenseEntities = new Map<string, number[]>();
@@ -1925,6 +2032,7 @@ export function buildMissionFile(
     entityIdx: number;
     groundY: number;
     groundObject: MissionPlan["groundObjects"][number];
+    isAaa: boolean;
   }> = [];
   for (const groundObject of plan.groundObjects) {
     const vehicle = world.ds.vehicles.find((candidate) => candidate.id === groundObject.vehicleTypeId);
@@ -1938,6 +2046,7 @@ export function buildMissionFile(
     const isAirfieldDefense = groundObject.role === "airfield_defense";
     const isFrontlineAaa = groundObject.role === "frontline_aaa";
     const isAmbientConvoy = groundObject.role === "ambient_convoy";
+    const isConvoyAaa = isAmbientConvoy && vehicle.kind === "aaa";
     const persistsAfterDeath = isAmbientCombat || isAirfieldDefense || isFrontlineAaa || isAmbientConvoy;
     if (groundObject.role === "aaa") aaaEntities.push(entityIdx);
     if (isAirfieldDefense && groundObject.defenseId) {
@@ -1957,7 +2066,7 @@ export function buildMissionFile(
       frontlineAaaEntities.set(groundObject.activityId, entities);
     }
     if (isAmbientConvoy && groundObject.movement) {
-      convoyMovements.push({ entityIdx, groundY, groundObject });
+      convoyMovements.push({ entityIdx, groundY, groundObject, isAaa: isConvoyAaa });
     }
     parts.push(
       block("Vehicle", [
@@ -1973,8 +2082,8 @@ export function buildMissionFile(
         ["NumberInFormation", groundObject.movement?.formationPosition ?? 0],
         ["Vulnerable", isAmbientCombat ? 0 : 1],
         ["Engageable", 1],
-        ["LimitAmmo", isAmbientCombat || isAirfieldDefense || isFrontlineAaa ? 0 : 1],
-        ["AILevel", isAmbientCombat || isAirfieldDefense || isFrontlineAaa ? 2 : 1],
+        ["LimitAmmo", isAmbientCombat || isAirfieldDefense || isFrontlineAaa || isConvoyAaa ? 0 : 1],
+        ["AILevel", isAmbientCombat || isAirfieldDefense || isFrontlineAaa || isConvoyAaa ? 2 : 1],
         ["DamageReport", 50],
         ["DamageThreshold", 1],
         ["DeleteAfterDeath", persistsAfterDeath ? 0 : 1],
@@ -2013,13 +2122,14 @@ export function buildMissionFile(
     );
   }
 
-  convoyMovements.forEach(({ entityIdx, groundY, groundObject }, convoyNumber) => {
+  convoyMovements.forEach(({ entityIdx, groundY, groundObject, isAaa }, convoyNumber) => {
     const movement = groundObject.movement;
     if (!movement) return;
     const formationIdx = ids.take();
     const formationTimerIdx = ids.take();
     const waypointTimerIdx = ids.take();
     const waypointIdx = ids.take();
+    const destinationDefenseIdx = isAaa ? ids.take() : undefined;
     beginTargets.push(formationTimerIdx);
     parts.push(
       block("MCU_Timer", [
@@ -2059,7 +2169,7 @@ export function buildMissionFile(
         ["Index", waypointIdx],
         ["Name", q(`${movement.convoyId} destination`)],
         ["Desc", q("")],
-        ["Targets", "[]"],
+        ["Targets", destinationDefenseIdx === undefined ? "[]" : `[${destinationDefenseIdx}]`],
         ["Objects", `[${entityIdx}]`],
         ["XPos", movement.destination.x],
         ["YPos", movement.destination.y],
@@ -2070,6 +2180,25 @@ export function buildMissionFile(
         ["Priority", 1]
       ])
     );
+    if (destinationDefenseIdx !== undefined) {
+      parts.push(block("MCU_CMD_AttackArea", [
+        ["Index", destinationDefenseIdx],
+        ["Name", q(`${movement.convoyId} mobile AA destination defense`)],
+        ["Desc", q("")],
+        ["Targets", "[]"],
+        ["Objects", `[${entityIdx}]`],
+        ["XPos", movement.destination.x],
+        ["YPos", movement.destination.y],
+        ["ZPos", movement.destination.z],
+        ["XOri", 0], ["YOri", groundObject.headingDeg], ["ZOri", 0],
+        ["AttackGround", 0],
+        ["AttackAir", 1],
+        ["AttackGTargets", 0],
+        ["AttackArea", 6500],
+        ["Time", 59940],
+        ["Priority", 1]
+      ]));
+    }
   });
 
   if (aaaEntities.length) {

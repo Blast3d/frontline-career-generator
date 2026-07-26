@@ -5,6 +5,8 @@ import { Panel, Chip, ErrorBox } from "../ui.js";
 import type { AarSummary } from "../../core/logs/aar.js";
 import type { AdjudicatedClaim, ClaimInput } from "../../core/claims/claims.js";
 import type { TurnReport } from "../../core/campaign/turn.js";
+import type { MissionScoreReport } from "../../core/campaign/logistics.js";
+import type { DisciplineReport } from "../../core/campaign/discipline.js";
 
 interface Candidates {
   logDir: string;
@@ -18,9 +20,17 @@ export function AarTab() {
   const [chosen, setChosen] = useState<string[][]>([]);
   const [aar, setAar] = useState<AarSummary | null>(null);
   const [claims, setClaims] = useState<ClaimInput[]>([]);
-  const [result, setResult] = useState<{ claims: AdjudicatedClaim[]; turn: TurnReport } | null>(null);
+  const [result, setResult] = useState<{
+    claims: AdjudicatedClaim[];
+    score: MissionScoreReport;
+    discipline: DisciplineReport[];
+    turn: TurnReport;
+  } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const disciplinaryScore = result?.score.breakdown.some(
+    (component) => component.key === "unauthorized-configuration"
+  ) ?? false;
 
   const scan = async () => {
     setErr(null);
@@ -59,10 +69,21 @@ export function AarTab() {
     if (!draft) return;
     setBusy(true); setErr(null);
     try {
-      const out = await call<{ aar: AarSummary; claims: AdjudicatedClaim[]; turn: TurnReport }>("aar.import", {
+      const out = await call<{
+        aar: AarSummary;
+        claims: AdjudicatedClaim[];
+        score: MissionScoreReport;
+        discipline: DisciplineReport[];
+        turn: TurnReport;
+      }>("aar.import", {
         missionId: draft.id, fileGroups: chosen, claims
       });
-      setResult({ claims: out.claims, turn: out.turn });
+      setResult({
+        claims: out.claims,
+        score: out.score,
+        discipline: out.discipline,
+        turn: out.turn
+      });
       setAar(out.aar);
       await shell.reload();
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
@@ -76,6 +97,31 @@ export function AarTab() {
       {result && (
         <Panel title="Debrief complete">
           <div className="success">The sortie is on the record. The world has moved to {fmtDate(result.turn.date)}.</div>
+          <div style={{ margin: "10px 0" }}>
+            <Chip kind={result.score.score >= 5 ? "ok" : result.score.score < -4 ? "bad" : "warn"}>
+              {result.score.grade}
+            </Chip>
+            <b className="mono" style={{ marginLeft: 8 }}>Operational score {result.score.score}</b>
+            <span className="dim small" style={{ marginLeft: 8 }}>
+              {disciplinaryScore
+                ? "fixed disciplinary score · morale multipliers not applied"
+                : `raw ${result.score.rawScore} · morale ${Math.round(result.score.morale * 100)}% · gains x${result.score.positiveMultiplier.toFixed(2)} · penalties x${result.score.penaltyMultiplier.toFixed(2)}`}
+            </span>
+          </div>
+          {result.score.breakdown.map((component) => (
+            <div className="small" key={component.key}>
+              <span className="mono" style={{ display: "inline-block", width: 34, color: component.points >= 0 ? "var(--ok)" : "var(--signal)" }}>
+                {component.points >= 0 ? "+" : ""}{component.points}
+              </span>
+              <b>{component.label}</b> <span className="dim">· {component.detail}</span>
+            </div>
+          ))}
+          {result.score.summary.map((line) => <div className="small dim" key={line}>{line}</div>)}
+          {result.discipline.map((report) => (
+            <div className="error" style={{ marginTop: 8 }} key={`${report.pilotId}-${report.strikeNumber}`}>
+              <b>Disciplinary strike {report.strikeNumber}.</b> {report.summary}
+            </div>
+          ))}
           {result.claims.length > 0 && (
             <div style={{ margin: "8px 0" }}>
               {result.claims.map((c) => (
@@ -126,7 +172,7 @@ export function AarTab() {
             </Panel>
 
             {aar && (
-              <Panel title="2 · What the logs show" right={<Chip kind="info">{aar.durationMin} min airborne</Chip>}>
+              <Panel title="2 · What the logs show" right={<Chip kind="info">{aar.durationMin} min mission log</Chip>}>
                 {aar.unmatchedNote && <div className="error">{aar.unmatchedNote}</div>}
                 <table className="grid">
                   <thead><tr><th>Pilot</th><th>Flight</th><th>Aircraft</th><th>Scored</th></tr></thead>
@@ -148,6 +194,25 @@ export function AarTab() {
                     ))}
                   </tbody>
                 </table>
+                {(aar.loadoutIntegrity ?? []).map((check) => (
+                  <div
+                    key={check.pilotId}
+                    className={check.status === "mismatch" ? "error" : "notice"}
+                    style={{ marginTop: 8 }}
+                  >
+                    <Chip kind={check.status === "verified" ? "ok" : check.status === "mismatch" ? "bad" : "warn"}>
+                      {check.status}
+                    </Chip>{" "}
+                    <b>{check.pilotName} configuration</b>
+                    {check.status === "verified" && " matches the exported aircraft, payload, weapon mask, and fuel order."}
+                    {check.status === "unverified" && " could not be verified from this log set; no integrity penalty will be applied."}
+                    {check.violations.map((violation) => (
+                      <div className="small" key={violation.field}>
+                        {violation.field.replaceAll("_", " ")}: ordered {violation.expected}, logged {violation.observed}
+                      </div>
+                    ))}
+                  </div>
+                ))}
                 {aar.friendlyEvents.length > 0 && <div className="notice" style={{ marginTop: 8 }}>{aar.friendlyEvents.join(" ")}</div>}
               </Panel>
             )}

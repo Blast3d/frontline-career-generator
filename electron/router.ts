@@ -4,10 +4,20 @@ import { Db } from "../src/core/db/database.js";
 import { loadDatasetPack, listDatasetPacks, World } from "../src/core/data/loader.js";
 import { createCampaign, addPersona, generatePilotName, CreateCampaignInput, DEFAULT_PREFS } from "../src/core/campaign/create.js";
 import { Rng, hashSeed } from "../src/core/util/rng.js";
-import { getCampaign, listCampaigns, pilotsOf, aircraftOf, squadronBoards, savePrefs, deleteCampaign } from "../src/core/campaign/state.js";
+import {
+  getCampaign,
+  listCampaigns,
+  pilotsOf,
+  aircraftOf,
+  squadronBoards,
+  savePrefs,
+  deleteCampaign,
+  playerReadiness
+} from "../src/core/campaign/state.js";
 import { passTime } from "../src/core/mission/service.js";
 import {
-  generateMission, currentDraft, updateDraftPlan, crewOptions, exportDraft,
+  generateMission, currentDraft, updateDraftPlan, refreshDraftPlan, crewOptions, exportDraft,
+  missionPermissions, missionTemplateOptions,
   findLogCandidates, loadLogSet, previewAar, importAar, previewMissionText
 } from "../src/core/mission/service.js";
 import { detectInstall, runDiagnostics, enableMissionLogging, logDirOf } from "../src/core/config/il2.js";
@@ -149,11 +159,18 @@ export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string
         return { id: m.id, name: m.name, start: dates[0] ?? "1942-11-01", end: dates[dates.length - 1] ?? dates[0] ?? "1943-02-01" };
       }),
       squadrons: ctx.world.ds.squadrons.map((s) => {
-        const firstAircraft = [...s.aircraft].sort((a, b) => a.from.localeCompare(b.from))[0];
-        const aircraftType = ctx.world.aircraftType(firstAircraft.typeId);
+        const startDate = ctx.world.ds.frontlines
+          .find((frontline) => frontline.mapId === s.mapId)
+          ?.lines.map((line) => line.from).sort()[0] ?? s.aircraft[0].from;
+        const aircraftType = ctx.world.squadronAircraftType(s, startDate);
+        const activeNames = [...new Set(
+          ctx.world.squadronAircraftAllocations(s, startDate)
+            .map((entry) => ctx.world.aircraftType(entry.typeId).name)
+        )];
         return {
           id: s.id, name: s.name, code: s.code, side: s.side, role: s.role, service: s.service, mapId: s.mapId,
-          aircraftTypeId: aircraftType.id, aircraftName: aircraftType.name
+          aircraftTypeId: aircraftType.id,
+          aircraftName: activeNames.length > 1 ? `${aircraftType.name} / ${activeNames.filter((name) => name !== aircraftType.name).join(" / ")}` : aircraftType.name
         };
       })
     }),
@@ -161,6 +178,7 @@ export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string
     // --- campaign -----------------------------------------------------------
     "campaign.create": (p: {
       name: string; mapId: string; squadronId: string; pilotName?: string;
+      startAsFlightLeader?: boolean;
       mode?: "single" | "coop"; startDate?: string; prefs?: Partial<typeof DEFAULT_PREFS>;
     }) => {
       const sq = ctx.world.squadron(p.squadronId);
@@ -170,7 +188,9 @@ export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string
         generatePilotName(ctx.world, sq.service, new Rng(hashSeed(p.name, Date.now())));
       const input: CreateCampaignInput = {
         name: p.name, datasetId: ctx.packId, mapId: p.mapId, startDate,
-        playerName, squadronId: p.squadronId, mode: p.mode ?? "single"
+        playerName, squadronId: p.squadronId,
+        startAsFlightLeader: p.startAsFlightLeader ?? false,
+        mode: p.mode ?? "single"
       };
       const id = createCampaign(ctx.db, ctx.world, input);
       if (p.prefs && Object.keys(p.prefs).length) {
@@ -214,15 +234,34 @@ export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string
       const persona = ctx.db.get(
         "SELECT pl.* FROM personas p JOIN pilots pl ON pl.id=p.pilot_id WHERE p.campaign_id=? AND p.is_primary=1", [id]
       );
+      const readiness = playerReadiness(ctx.db, ctx.world, id);
+      const replacements = readiness.squadronId
+        ? ctx.db.all(
+            `SELECT id, kind, type_id, stage, eta_date, created_date
+             FROM replacements
+             WHERE campaign_id=? AND squadron_id=? AND stage!='arrived'
+             ORDER BY eta_date, kind`,
+            [id, readiness.squadronId]
+          )
+        : [];
       const draft = currentDraft(ctx.db, id);
-      return { camp, boards, events, persona, draft };
+      return {
+        camp,
+        boards,
+        events,
+        persona,
+        readiness,
+        replacements,
+        missionPermissions: missionPermissions(ctx.db, id),
+        draft
+      };
     },
     "campaign.prefs": (p: { prefs: typeof DEFAULT_PREFS }) => {
       const id = requireCampaign();
       savePrefs(ctx.db, id, p.prefs);
       const draft = currentDraft(ctx.db, id);
       if (draft && (draft.status === "draft" || draft.status === "exported")) {
-        updateDraftPlan(ctx.db, ctx.world, id, draft.id, () => undefined);
+        refreshDraftPlan(ctx.db, ctx.world, id, draft.id);
       }
       ctx.db.save();
     },
@@ -284,14 +323,19 @@ export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string
     },
 
     // --- mission workflow ---------------------------------------------------
-    "mission.generate": (p: { forceTemplateId?: string; reroll?: number }) => {
+    "mission.generate": (p: { requestedTemplateId?: string }) => {
       const id = requireCampaign();
-      const d = generateMission(ctx.db, ctx.world, id, p ?? {});
+      const d = generateMission(ctx.db, ctx.world, id, {
+        requestedTemplateId: p?.requestedTemplateId
+      });
       ctx.db.save();
       return d;
     },
     "mission.current": () => currentDraft(ctx.db, requireCampaign()),
-    "mission.templates": () => ctx.world.templates().map((t) => ({ id: t.id, name: t.name, kind: t.targetKind })),
+    "mission.templates": () => {
+      const id = requireCampaign();
+      return missionTemplateOptions(ctx.db, ctx.world, id);
+    },
     "mission.crewOptions": () => {
       const id = requireCampaign();
       const d = currentDraft(ctx.db, id);

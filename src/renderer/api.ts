@@ -2,6 +2,8 @@ import type { MissionDraft } from "../core/mission/service.js";
 import type { DiagnosticsReport } from "../core/config/il2.js";
 import type { CampaignPrefs } from "../core/campaign/create.js";
 import type { MissionPlan } from "../core/mission/plan.js";
+import type { PlayerReadiness } from "../core/campaign/state.js";
+import type { MissionPermissions } from "../core/mission/service.js";
 
 declare global {
   interface Window {
@@ -27,7 +29,11 @@ export interface AppState {
 export interface Dashboard {
   camp: {
     id: string; name: string; mapId: string; seed: string; currentDate: string; turn: number; mode: string;
-    frontShiftM: number; supplyAllied: number; supplyAxis: number; prefs: CampaignPrefs;
+    frontShiftM: number; supplyAllied: number; supplyAxis: number;
+    fuelAllied: number; fuelAxis: number;
+    munitionsAllied: number; munitionsAxis: number;
+    logisticsMomentumAllied: number; logisticsMomentumAxis: number;
+    prefs: CampaignPrefs;
   };
   boards: Array<{
     squadron: { id: string; name: string; code: string; side: string; role: string; service: string };
@@ -37,6 +43,12 @@ export interface Dashboard {
   }>;
   events: Array<Record<string, unknown>>;
   persona: Record<string, unknown> | null;
+  readiness: PlayerReadiness;
+  replacements: Array<{
+    id: string; kind: "aircraft" | "pilot"; type_id: string | null;
+    stage: "factory" | "depot"; eta_date: string; created_date: string;
+  }>;
+  missionPermissions: MissionPermissions;
   draft: MissionDraft | null;
 }
 

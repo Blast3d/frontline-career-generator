@@ -2,6 +2,19 @@ import { Db } from "../db/database.js";
 import { World } from "../data/loader.js";
 import { Rng } from "../util/rng.js";
 import { activePilots, readyAircraft, getCampaign, PilotRow, AircraftRow } from "../campaign/state.js";
+import { flightPositionPriority, type FlightPosition } from "../campaign/career.js";
+import {
+  aircraftEligible,
+  aircraftMeritRequired,
+  equipmentMerit,
+  selectPilotPayload,
+  selectUnitPayload
+} from "../campaign/equipment.js";
+import {
+  fieldServicePolicy,
+  resourcesForSide,
+  type FieldServicePolicy
+} from "../campaign/logistics.js";
 import type {
   Airfield, MissionTemplate, SquadronDef, Side, StrategicLocationKind, VehicleType
 } from "../data/types.js";
@@ -11,6 +24,7 @@ import {
   ambientConvoyCount,
   ambientEnemyPatrolChance,
   bomberFormationSize,
+  campaignBattleIntensity,
   enemyPilotSkill,
   fighterPatrolPackage,
   frontBattleCount,
@@ -40,10 +54,14 @@ export interface CrewSlot {
   pilotId: string;
   pilotName: string;
   aircraftId: string;
+  /** Exact assigned variant; older drafts fall back to MissionPlan.aircraftTypeId. */
+  aircraftTypeId?: string;
   marking: string;
   payloadId: number;
   isPlayerSeat: boolean;
   personaUser?: string;
+  /** Optional for compatibility with mission drafts saved before flight appointments existed. */
+  flightPosition?: FlightPosition;
 }
 
 export interface EnemyFlightPlan {
@@ -56,6 +74,7 @@ export interface EnemyFlightPlan {
 
 export type AmbientFlightPurpose =
   | "friendly_patrol"
+  | "friendly_strike"
   | "enemy_fighter_sortie"
   | "enemy_scramble"
   | "enemy_bombing_raid"
@@ -105,6 +124,11 @@ export interface AmbientEffectPlan {
   startDelaySec: number;
 }
 
+export type AmbientConvoyCategory =
+  | "supply_logistics"
+  | "personnel"
+  | "armored_detachment";
+
 export interface GroundObjectPlan {
   vehicleTypeId: string;
   x: number;
@@ -129,6 +153,8 @@ export interface GroundObjectPlan {
   /** Ambient convoy vehicles receive persistent on-road movement orders. */
   movement?: {
     convoyId: string;
+    /** Optional for compatibility with mission drafts saved before convoy compositions existed. */
+    category?: AmbientConvoyCategory;
     destination: { x: number; y: number; z: number };
     speed: number;
     formationPosition: number;
@@ -154,6 +180,8 @@ export interface MissionPlan {
   airStart: boolean;
   /** Standalone observation missions may protect only the player's aircraft. */
   playerInvulnerable?: boolean;
+  /** Snapshot of stocks and services when this mission was planned. */
+  fieldService?: FieldServicePolicy;
   homeField: MissionAirfield;
   /** Destination runway. Older saved drafts omit this and land back at homeField. */
   landingField?: MissionAirfield;
@@ -172,6 +200,13 @@ export interface MissionPlan {
   groundObjects: GroundObjectPlan[];
   /** Optional for compatibility with mission drafts saved before ambient activity existed. */
   ambientFlights?: AmbientFlightPlan[];
+  /** Player flight cover assignment linked to a generated friendly strike package. */
+  playerCover?: {
+    targetFlightId: string;
+    startWaypointIndex: number;
+    resumeWaypointIndex: number;
+    durationSec: number;
+  };
   /** Optional for compatibility with mission drafts saved before ambient activity existed. */
   ambientEffects?: AmbientEffectPlan[];
   /** Resolved parking, support, and operational state for populated mission airfields. */
@@ -256,7 +291,7 @@ function targetDescription(world: World, mapId: string, kind: string, point: Pt)
   const descriptions: Record<string, string> = {
     patrol_zone: `Patrol sector${near}`,
     enemy_aircraft: `Reported enemy air activity${near}`,
-    friendly_flight: `Rendezvous with the escorted flight${near}`,
+    friendly_flight: `Enemy ground concentration${near}`,
     ground_units: `Enemy armored concentration${near}`,
     artillery: `Artillery battery${near}`,
     rail: `Rail objective${near}`,
@@ -693,7 +728,7 @@ function preferredVehicle(
 
   const tracerIds = side === "allied"
     ? ["us_m16", "mg_61k", "us_bofors", "zis5_52k"]
-    : ["flak38", "flak37"];
+    : ["axis_mobelwagen", "flak37", "flak38"];
   const preferred = candidates.filter((candidate) => tracerIds.includes(candidate.id));
   return rng.pick(preferred.length ? preferred : candidates);
 }
@@ -774,8 +809,8 @@ function addAmbientGroundBattle(
     }
 
     const frontlineAaaIds = group.side === "allied"
-      ? ["us_bofors", "us_m16", "zis5_52k", "mg_61k"]
-      : ["flak37", "flak38"];
+      ? ["us_m16", "us_bofors", "mg_61k", "zis5_52k"]
+      : ["axis_mobelwagen", "flak37", "flak38"];
     const frontlineAaaPool = world.vehiclesFor(group.side, "aaa", mapId);
     const preferredAaa = frontlineAaaPool.filter((candidate) => frontlineAaaIds.includes(candidate.id));
     const frontlineAaa = (preferredAaa.length ? preferredAaa : frontlineAaaPool)[0];
@@ -890,6 +925,65 @@ function buildAmbientEffects(
   });
 }
 
+function convoyVehicle(
+  world: World,
+  side: Side,
+  kind: VehicleType["kind"],
+  mapId: string,
+  preferredIds: string[],
+  rng: Rng,
+  allowFallback = true
+): VehicleType | undefined {
+  const candidates = world.vehiclesFor(side, kind, mapId);
+  const preferred = candidates.filter((candidate) => preferredIds.includes(candidate.id));
+  const pool = preferred.length ? preferred : allowFallback ? candidates : [];
+  return pool.length ? rng.pick(pool) : undefined;
+}
+
+function ambientConvoyComposition(
+  world: World,
+  mapId: string,
+  side: Side,
+  category: AmbientConvoyCategory,
+  rng: Rng
+): { vehicleTypeIds: string[]; speed: number; spacingM: number } | undefined {
+  const truckIds = side === "allied"
+    ? (mapId === "rheinland" ? ["us_cckw"] : ["gaz_aa"])
+    : ["opel_blitz"];
+  const armorIds = side === "allied"
+    ? (mapId === "rheinland" ? ["us_m4a3"] : ["t34_76"])
+    : (mapId === "rheinland" ? ["ger_pziv_h"] : ["pziii_l"]);
+  const mobileAaaIds = side === "allied"
+    ? (mapId === "rheinland" ? ["us_m16"] : [])
+    : (mapId === "rheinland"
+      ? ["axis_mobelwagen"]
+      : []);
+  const truck = convoyVehicle(world, side, "truck", mapId, truckIds, rng);
+  const mobileAaa = convoyVehicle(world, side, "aaa", mapId, mobileAaaIds, rng, false);
+  if (!truck) return undefined;
+
+  if (category === "supply_logistics") {
+    const trucks = Array.from({ length: rng.int(5, 7) }, () => truck.id);
+    if (mobileAaa) trucks.splice(Math.min(3, trucks.length), 0, mobileAaa.id);
+    return { vehicleTypeIds: trucks, speed: 10, spacingM: 18 };
+  }
+
+  if (category === "personnel") {
+    const transports = Array.from({ length: rng.int(4, 6) }, () => truck.id);
+    if (mobileAaa) transports.splice(Math.min(2, transports.length), 0, mobileAaa.id);
+    return { vehicleTypeIds: transports, speed: 12, spacingM: 20 };
+  }
+
+  const armor = convoyVehicle(world, side, "armor", mapId, armorIds, rng);
+  if (!armor) return undefined;
+  const armoredColumn = [
+    truck.id,
+    ...Array.from({ length: rng.int(5, 7) }, () => armor.id)
+  ];
+  if (mobileAaa) armoredColumn.push(mobileAaa.id);
+  return { vehicleTypeIds: armoredColumn, speed: 8, spacingM: 28 };
+}
+
 function addAmbientConvoys(
   world: World,
   mapId: string,
@@ -925,22 +1019,24 @@ function addAmbientConvoys(
     if (selected.length >= desiredCount) break;
   }
 
+  const categories: AmbientConvoyCategory[] = [
+    "armored_detachment",
+    ...rng.shuffle<AmbientConvoyCategory>(["supply_logistics", "personnel"])
+  ];
+
   selected.forEach(({ anchor }, convoyNumber) => {
     const side: Side = depthForSide(anchor, "axis", front, map.axisDepthSignZ) >= 0
       ? "axis"
       : "allied";
-    const verifiedTruckId = mapId === "rheinland"
-      ? (side === "allied" ? "us_cckw" : "opel_blitz")
-      : undefined;
-    const truck = verifiedTruckId
-      ? world.ds.vehicles.find((candidate) =>
-          candidate.id === verifiedTruckId &&
-          candidate.side === side &&
-          (!candidate.mapIds || candidate.mapIds.includes(mapId))
-        )
-      : undefined;
-    const vehicle = truck ?? preferredVehicle(world, side, "truck", mapId, rng);
-    if (!vehicle) return;
+    const category = categories[convoyNumber % categories.length];
+    const composition = ambientConvoyComposition(
+      world,
+      mapId,
+      side,
+      category,
+      rng.fork(`composition-${convoyNumber}`)
+    );
+    if (!composition) return;
 
     const heading = (anchor.heading + (rng.chance(0.5) ? 0 : 180)) % 360;
     const destinationCenter = clampToMap(
@@ -948,10 +1044,9 @@ function addAmbientConvoys(
       map.sizeX,
       map.sizeZ
     );
-    const vehicleCount = rng.int(3, 5);
-    const convoyId = `ambient-convoy-${anchor.id}-${convoyNumber + 1}`;
-    for (let vehicleNumber = 0; vehicleNumber < vehicleCount; vehicleNumber++) {
-      const lineOffsetM = -110 - vehicleNumber * 12;
+    const convoyId = `ambient-${category}-${anchor.id}-${convoyNumber + 1}`;
+    composition.vehicleTypeIds.forEach((vehicleTypeId, vehicleNumber) => {
+      const lineOffsetM = -110 - vehicleNumber * composition.spacingM;
       const position = clampToMap(
         offsetAlongHeading(anchor, heading, lineOffsetM, 0),
         map.sizeX,
@@ -963,7 +1058,7 @@ function addAmbientConvoys(
         map.sizeZ
       );
       groundObjects.push({
-        vehicleTypeId: vehicle.id,
+        vehicleTypeId,
         x: position.x,
         y: anchor.y,
         z: position.z,
@@ -972,13 +1067,48 @@ function addAmbientConvoys(
         role: "ambient_convoy",
         movement: {
           convoyId,
+          category,
           destination: { x: destination.x, y: anchor.y, z: destination.z },
-          speed: 10,
+          speed: composition.speed,
           formationPosition: vehicleNumber
         }
       });
-    }
+    });
   });
+}
+
+function airfieldDefenseLayers(
+  world: World,
+  side: Side,
+  mapId: string
+): { light: VehicleType[]; medium: VehicleType[]; heavy: VehicleType[] } {
+  const available = world.vehiclesFor(side, "aaa", mapId);
+  const ids = side === "allied"
+    ? (mapId === "rheinland"
+      ? {
+        light: ["us_m16"],
+        medium: ["us_bofors"],
+        heavy: [] as string[]
+      }
+      : {
+        light: [] as string[],
+        medium: ["mg_61k"],
+        heavy: ["zis5_52k"]
+      })
+    : {
+      light: mapId === "rheinland"
+        ? ["axis_mobelwagen"]
+        : [],
+      medium: ["flak37"],
+      heavy: ["flak38"]
+    };
+  const select = (preferredIds: string[]) =>
+    available.filter((candidate) => preferredIds.includes(candidate.id));
+  return {
+    light: select(ids.light),
+    medium: select(ids.medium),
+    heavy: select(ids.heavy)
+  };
 }
 
 function addAirfieldDefenses(
@@ -994,12 +1124,12 @@ function addAirfieldDefenses(
     const aaaPool = world.vehiclesFor(population.side, "aaa", mapId);
     if (!aaaPool.length) continue;
     const field = world.airfield(population.airfieldId);
-    const tracerIds = population.side === "allied"
-      ? ["us_m16", "mg_61k", "us_bofors", "zis5_52k"]
-      : ["flak38", "flak37"];
-    const preferred = aaaPool.filter((candidate) => tracerIds.includes(candidate.id));
-    const defenses = preferred.length ? preferred : aaaPool;
     const fieldRng = rng.fork(population.airfieldId);
+    const layers = airfieldDefenseLayers(world, population.side, mapId);
+    const light = layers.light.length ? layers.light : aaaPool;
+    const medium = layers.medium.length ? layers.medium : light;
+    const heavy = layers.heavy.length ? layers.heavy : medium;
+    const layerPattern = [light, medium, light, heavy];
     const sites = buildApproachDefenseSites(
       field,
       population.approachAaaPairs,
@@ -1008,8 +1138,9 @@ function addAirfieldDefenses(
     population.approachAaaPairs = Math.floor(sites.length / 2);
 
     sites.forEach((position, index) => {
+      const layer = layerPattern[index % layerPattern.length];
       groundObjects.push({
-        vehicleTypeId: defenses[(index + fieldRng.int(0, defenses.length - 1)) % defenses.length].id,
+        vehicleTypeId: fieldRng.pick(layer).id,
         x: position.x,
         y: field.y,
         z: position.z,
@@ -1238,6 +1369,133 @@ function routeDurationSec(
     durationSec += dist(previous, current) / Math.max(1, current.speedKph / 3.6);
   }
   return durationSec;
+}
+
+function buildPlayerEscortStrike(
+  world: World,
+  mapId: string,
+  date: string,
+  playerSquadron: SquadronDef,
+  playerTypeIds: string[],
+  playerRoute: Waypoint[],
+  playerAirStart: boolean,
+  target: Pt,
+  activityDensity: number,
+  weather: WeatherRoll,
+  rng: Rng
+): { flight: AmbientFlightPlan; cover: NonNullable<MissionPlan["playerCover"]> } | undefined {
+  const map = world.map(mapId);
+  const candidates = world.squadronsOnMap(mapId)
+    .filter((candidate) => candidate.side === playerSquadron.side && candidate.id !== playerSquadron.id)
+    .filter((candidate) => {
+      const aircraft = world.squadronAircraftType(candidate, date);
+      return aircraft.payloads.some((payload) =>
+        ["bombs", "rockets", "mixed"].includes(payload.kind)
+      );
+    })
+    .sort((a, b) => {
+      const aType = world.squadronAircraftType(a, date);
+      const bType = world.squadronAircraftType(b, date);
+      const playerUsesMustang = playerTypeIds.some((typeId) => typeId === "p51b5" || typeId === "p51d15");
+      const score = (squadron: SquadronDef, typeId: string): number =>
+        (squadron.role === "attack" ? 8 : 0) +
+        (playerUsesMustang && typeId === "p47d28" ? 10 : 0) +
+        (squadron.id === "us_404fg" ? 4 : 0);
+      return score(b, bType.id) - score(a, aType.id);
+    });
+  const strikeSquadron = candidates[0];
+  if (!strikeSquadron) return undefined;
+
+  const type = world.squadronAircraftType(strikeSquadron, date);
+  const field = world.squadronAirfield(strikeSquadron, date);
+  const mapSize = { x: map.sizeX, z: map.sizeZ };
+  const targetWaypointIndex = Math.max(
+    1,
+    playerRoute.findIndex((waypoint) => waypoint.action === "target")
+  );
+  const startWaypointIndex = Math.max(
+    1,
+    playerRoute.findIndex((waypoint, index) =>
+      index < targetWaypointIndex && waypoint.action === "ingress"
+    )
+  );
+  const resumeWaypointIndex = Math.max(
+    startWaypointIndex + 1,
+    playerRoute.findIndex((waypoint, index) =>
+      index > targetWaypointIndex && waypoint.action === "egress"
+    )
+  );
+  const rendezvous = playerRoute[startWaypointIndex] ?? playerRoute[Math.max(1, targetWaypointIndex - 1)];
+  const outbound = dir(field, rendezvous);
+  const attackDirection = dir(rendezvous, target);
+  const cross = perp(attackDirection);
+  const start = clampToMap(add(field, scale(outbound, 3000)), mapSize.x, mapSize.z);
+  const finalApproach = clampToMap(add(target, scale(attackDirection, -4500)), mapSize.x, mapSize.z);
+  const egress = clampToMap(
+    add(target, add(scale(attackDirection, 9000), scale(cross, rng.range(-1800, 1800)))),
+    mapSize.x,
+    mapSize.z
+  );
+  const returnDirection = dir(egress, field);
+  const returnApproach = clampToMap(
+    add(field, scale(returnDirection, -4500)),
+    mapSize.x,
+    mapSize.z
+  );
+  const transitAltitude = activityAltitude(weather, rng.range(1500, 2300));
+  const attackAltitude = Math.max(550, Math.min(900, transitAltitude - 700));
+  const payload = selectUnitPayload(type, "mixed");
+  const count = activityDensity >= 0.82 ? 6 : activityDensity >= 0.38 ? 4 : 2;
+  const route: AmbientFlightPlan["route"] = [
+    { ...start, altM: transitAltitude, speedKph: type.cruiseKph },
+    { x: rendezvous.x, z: rendezvous.z, altM: transitAltitude, speedKph: type.cruiseKph },
+    { ...finalApproach, altM: Math.max(900, attackAltitude + 250), speedKph: type.cruiseKph },
+    { ...target, altM: attackAltitude, speedKph: Math.round(type.cruiseKph * 0.88) },
+    { ...egress, altM: Math.max(900, attackAltitude + 300), speedKph: type.cruiseKph },
+    { ...returnApproach, altM: 900, speedKph: Math.round(type.cruiseKph * 0.85) },
+    { x: field.x, z: field.z, altM: 450, speedKph: Math.round(type.cruiseKph * 0.72) }
+  ];
+  const playerToRendezvousSec = routeDurationSec(playerRoute, 0, startWaypointIndex);
+  const strikeToRendezvousSec = routeDurationSec(route, 0, 1);
+  const startDelaySec = Math.max(
+    15,
+    Math.round(playerToRendezvousSec - strikeToRendezvousSec + (playerAirStart ? 0 : 90))
+  );
+  const attackRouteIndex = 3;
+  const coverDurationSec = Math.ceil(
+    routeDurationSec(route, 1, attackRouteIndex) +
+    150 +
+    routeDurationSec(route, attackRouteIndex, 4)
+  );
+  const flightId = "player-escort-strike";
+  return {
+    flight: {
+      side: playerSquadron.side,
+      purpose: "friendly_strike",
+      flightId,
+      squadronId: strikeSquadron.id,
+      typeId: type.id,
+      count,
+      skill: Math.min(1, Math.max(0.2, strikeSquadron.quality + rng.range(-0.08, 0.12))),
+      payloadId: payload.id,
+      startDelaySec,
+      route,
+      attack: {
+        mode: "ground",
+        routeIndex: attackRouteIndex,
+        x: target.x,
+        z: target.z,
+        radiusM: 1000,
+        durationSec: 150
+      }
+    },
+    cover: {
+      targetFlightId: flightId,
+      startWaypointIndex,
+      resumeWaypointIndex,
+      durationSec: coverDurationSec
+    }
+  };
 }
 
 function buildBomberEscort(
@@ -1518,28 +1776,118 @@ export function planMission(
   const hour = template.night ? timeRng.int(20, 22) : timeRng.int(7, 15);
   const timeHHMM = `${String(hour).padStart(2, "0")}:${String(timeRng.int(0, 5) * 10).padStart(2, "0")}`;
 
-  // Crew: player persona(s) first, then best available pilots, matched to best airframes.
+  // Crew command follows earned appointments; personas are guaranteed a seat but not automatic lead.
   const pilots = activePilots(db, campaignId, squadronId);
   const planes = readyAircraft(db, campaignId, squadronId);
-  const size = Math.min(rng.int(template.flightSize[0], template.flightSize[1]), planes.length, pilots.length);
   const personas = db.all(
     "SELECT p.user_label, p.pilot_id FROM personas p JOIN pilots pl ON pl.id = p.pilot_id WHERE p.campaign_id=? AND pl.squadron_id=? AND pl.status='active'",
     [campaignId, squadronId]
   );
   const personaByPilot = new Map(personas.map((r) => [String(r.pilot_id), String(r.user_label)]));
-  const ordered: PilotRow[] = [
-    ...pilots.filter((p) => personaByPilot.has(p.id)),
-    ...pilots.filter((p) => !personaByPilot.has(p.id) && p.fatigue < 0.85)
-  ].slice(0, Math.max(size, 1));
-  const crew: CrewSlot[] = ordered.map((p, i) => {
-    const ac: AircraftRow = planes[i];
-    const defaultPayload = type.payloads.find((pl) => pl.kind === template.payloadKind) ?? type.payloads[0];
+  const ranks = world.ranksFor(sq.service).ranks;
+  const rankPriority = new Map(ranks.map((rank, index) => [rank.id, index]));
+  const commandOrder = (a: PilotRow, b: PilotRow): number =>
+    flightPositionPriority(b.flightPosition) - flightPositionPriority(a.flightPosition) ||
+    (rankPriority.get(b.rankId) ?? 0) - (rankPriority.get(a.rankId) ?? 0) ||
+    b.victories - a.victories ||
+    b.sorties - a.sorties ||
+    b.skill - a.skill ||
+    a.name.localeCompare(b.name);
+  const personaPilots = pilots.filter((p) => personaByPilot.has(p.id)).sort(commandOrder);
+  const allAiPilots = pilots.filter((p) => !personaByPilot.has(p.id)).sort(commandOrder);
+  const restedAiPilots = allAiPilots.filter((p) => p.fatigue < 0.85);
+  const aiPilots = restedAiPilots.length > 0 ? restedAiPilots : allAiPilots.slice(0, 1);
+  const personaCanLead = personaPilots.some((p) =>
+    flightPositionPriority(p.flightPosition) >= flightPositionPriority("flight_lead")
+  );
+  const candidates = personaCanLead || aiPilots.length === 0
+    ? [...personaPilots, ...aiPilots].sort(commandOrder)
+    : [aiPilots[0], ...personaPilots, ...aiPilots.slice(1)];
+  const minimumCrew = personaPilots.length + (!personaCanLead && aiPilots.length > 0 ? 1 : 0);
+  const requestedSize = Math.max(
+    rng.int(template.flightSize[0], template.flightSize[1]),
+    minimumCrew,
+    1
+  );
+  const availableAircraft = [...planes];
+  const pairedAircraft = new Map<string, AircraftRow>();
+  const requiredPilotIds = new Set([
+    ...personaPilots.map((pilot) => pilot.id),
+    ...(!personaCanLead && aiPilots[0] ? [aiPilots[0].id] : [])
+  ]);
+  const aircraftOptionCount = (pilot: PilotRow): number =>
+    planes.filter((aircraft) => {
+      const aircraftType = world.aircraftType(aircraft.typeId);
+      return (
+        aircraftEligible(world, sq, camp.currentDate, aircraft.typeId, pilot) &&
+        selectPilotPayload(aircraftType, template.payloadKind, pilot) !== undefined
+      );
+    }).length;
+  const assignmentOrder = [
+    ...candidates
+      .filter((pilot) => requiredPilotIds.has(pilot.id))
+      .sort((a, b) =>
+        aircraftOptionCount(a) - aircraftOptionCount(b) ||
+        equipmentMerit(a) - equipmentMerit(b) ||
+        commandOrder(a, b)
+      ),
+    ...candidates
+      .filter((pilot) => !requiredPilotIds.has(pilot.id))
+      .sort((a, b) =>
+        equipmentMerit(a) - equipmentMerit(b) ||
+        commandOrder(a, b)
+      )
+  ];
+  for (const pilot of assignmentOrder) {
+    if (pairedAircraft.size >= requestedSize) break;
+    const eligible = availableAircraft
+      .filter((aircraft) => {
+        const aircraftType = world.aircraftType(aircraft.typeId);
+        return (
+          aircraftEligible(world, sq, camp.currentDate, aircraft.typeId, pilot) &&
+          selectPilotPayload(aircraftType, template.payloadKind, pilot) !== undefined
+        );
+      })
+      .sort((a, b) =>
+        aircraftMeritRequired(world, sq, camp.currentDate, b.typeId) -
+          aircraftMeritRequired(world, sq, camp.currentDate, a.typeId) ||
+        b.condition - a.condition ||
+        a.marking.localeCompare(b.marking)
+      );
+    const aircraft = eligible[0];
+    if (!aircraft) continue;
+    pairedAircraft.set(pilot.id, aircraft);
+    availableAircraft.splice(availableAircraft.findIndex((candidate) => candidate.id === aircraft.id), 1);
+  }
+  const ordered = candidates
+    .filter((pilot) => pairedAircraft.has(pilot.id))
+    .slice(0, requestedSize);
+  for (const persona of personaPilots) {
+    if (!ordered.some((pilot) => pilot.id === persona.id)) {
+      throw new Error(
+        `${persona.name} has no serviceable aircraft authorized for an equipment merit score of ` +
+        `${equipmentMerit(persona)}. Pass time for an eligible aircraft or replacement to become available.`
+      );
+    }
+  }
+  if (ordered.length < minimumCrew) {
+    throw new Error("The squadron cannot assemble a merit-eligible command crew from its serviceable aircraft.");
+  }
+  const crew: CrewSlot[] = ordered.map((p) => {
+    const ac = pairedAircraft.get(p.id)!;
+    const assignedType = world.aircraftType(ac.typeId);
+    const defaultPayload = selectPilotPayload(assignedType, template.payloadKind, p);
+    if (!defaultPayload) {
+      throw new Error(`${p.name} has no authorized ${template.payloadKind} loadout for ${assignedType.name}.`);
+    }
     return {
-      pilotId: p.id, pilotName: p.name, aircraftId: ac.id, marking: ac.marking,
+      pilotId: p.id, pilotName: p.name, aircraftId: ac.id, aircraftTypeId: ac.typeId,
+      marking: ac.marking,
       payloadId: defaultPayload.id, isPlayerSeat: personaByPilot.has(p.id),
-      personaUser: personaByPilot.get(p.id)
+      personaUser: personaByPilot.get(p.id), flightPosition: p.flightPosition
     };
   });
+  const missionType = world.aircraftType(crew[0]?.aircraftTypeId ?? type.id);
 
   const waypoints = buildRoute(
     field,
@@ -1547,7 +1895,7 @@ export function planMission(
     target,
     template,
     weather,
-    type.cruiseKph,
+    missionType.cruiseKph,
     lengthFactor,
     camp.prefs.airStart,
     rng,
@@ -1583,7 +1931,11 @@ export function planMission(
   // Ground compositions mirror the spacing conventions used by IL-2 campaign groups.
   const groundObjects: GroundObjectPlan[] = [];
   const enemySide: Side = sq.side === "allied" ? "axis" : "allied";
-  const composition = compositionFor(template.targetKind);
+  const composition = compositionFor(
+    template.targetKind === "friendly_flight"
+      ? rng.pick(["ground_units", "convoy", "artillery"])
+      : template.targetKind
+  );
   const targetHeading = targetChoice.heading ?? rng.int(0, 359);
   for (const slot of composition) {
     const requested = world.vehiclesFor(enemySide, slot.kind, map.id);
@@ -1643,7 +1995,7 @@ export function planMission(
     airfieldDensity: camp.prefs.airfieldDensity,
     aaaDensity: camp.prefs.aaaDensity,
     campaignSeed: camp.seed,
-    fallbackTypeId: type.id,
+    fallbackTypeId: missionType.id,
     fallbackService: sq.service
   });
   addAirfieldDefenses(
@@ -1655,7 +2007,8 @@ export function planMission(
   );
   const groundBattleRng = ambientRng.fork("ground-battle");
   const battleAnchors: TerrainAnchor[] = [];
-  const battleCount = frontBattleCount(camp.prefs.aaaDensity);
+  const battleIntensity = campaignBattleIntensity(camp);
+  const battleCount = frontBattleCount(battleIntensity);
   for (let battleNumber = 0; battleNumber < battleCount; battleNumber++) {
     const anchor = addAmbientGroundBattle(
       world,
@@ -1691,7 +2044,7 @@ export function planMission(
     sq.side,
     protectedAirfields,
     battleAnchors,
-    frontSmokeColumnCount(camp.prefs.aaaDensity),
+    frontSmokeColumnCount(battleIntensity),
     ambientRng.fork("damaged-village")
   );
   const ambientFlights = buildAmbientFlights(
@@ -1708,16 +2061,33 @@ export function planMission(
     weather,
     ambientRng.fork("air-activity")
   );
+  const escortStrike = template.targetKind === "friendly_flight"
+    ? buildPlayerEscortStrike(
+        world,
+        camp.mapId,
+        camp.currentDate,
+        sq,
+        crew.map((slot) => slot.aircraftTypeId ?? missionType.id),
+        waypoints,
+        camp.prefs.airStart,
+        target,
+        camp.prefs.enemyDensity,
+        weather,
+        ambientRng.fork("player-escort-strike")
+      )
+    : undefined;
+  if (escortStrike) ambientFlights.unshift(escortStrike.flight);
 
   // Distance-based duration estimate.
   let routeM = 0;
   for (let i = 0; i < waypoints.length - 1; i++) routeM += dist(waypoints[i], waypoints[i + 1]);
-  const estFlightMin = Math.round((routeM / 1000 / type.cruiseKph) * 60 + (camp.prefs.airStart ? 4 : 10));
+  const estFlightMin = Math.round((routeM / 1000 / missionType.cruiseKph) * 60 + (camp.prefs.airStart ? 4 : 10));
 
   return {
-    templateId: template.id, templateName: template.name, squadronId, aircraftTypeId: type.id,
+    templateId: template.id, templateName: template.name, squadronId, aircraftTypeId: missionType.id,
     date: camp.currentDate, timeHHMM,
     airStart: camp.prefs.airStart,
+    fieldService: fieldServicePolicy(resourcesForSide(camp, sq.side)),
     homeField: { id: field.id, name: field.name, x: field.x, y: field.y, z: field.z, heading: field.heading },
     landingField: {
       id: landingField.id,
@@ -1741,6 +2111,7 @@ export function planMission(
     enemyFlights,
     groundObjects,
     ambientFlights,
+    playerCover: escortStrike?.cover,
     ambientEffects,
     airfieldPopulations,
     frontLine: currentFront,

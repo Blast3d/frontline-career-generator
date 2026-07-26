@@ -16,8 +16,16 @@ export function Chip(props: { kind?: "ok" | "warn" | "bad" | "info"; children: R
   return <span className={"chip " + (props.kind ?? "")}>{props.children}</span>;
 }
 
-export function Bar(props: { v: number; warnBelow?: number; badBelow?: number }) {
-  const cls = props.badBelow !== undefined && props.v < props.badBelow ? "bad"
+export function Bar(props: {
+  v: number;
+  warnBelow?: number;
+  badBelow?: number;
+  warnAbove?: number;
+  badAbove?: number;
+}) {
+  const cls = props.badAbove !== undefined && props.v > props.badAbove ? "bad"
+    : props.warnAbove !== undefined && props.v > props.warnAbove ? "warn"
+    : props.badBelow !== undefined && props.v < props.badBelow ? "bad"
     : props.warnBelow !== undefined && props.v < props.warnBelow ? "warn" : "";
   return (
     <span className={"bar " + cls} style={{ display: "inline-block", width: 70, verticalAlign: "middle" }}>
