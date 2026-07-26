@@ -90,6 +90,9 @@ export function MissionTab() {
   const homePopulation = draft?.plan.airfieldPopulations?.find(
     (field) => field.airfieldId === draft.plan.homeField.id
   );
+  const enemyFieldActivity = homePopulation
+    ? (draft?.plan.airfieldPopulations ?? []).filter((field) => field.side !== homePopulation.side)
+    : [];
 
   return (
     <div>
@@ -152,6 +155,10 @@ export function MissionTab() {
                     <span className="k">Airfield activity</span>
                     <span>
                       {homePopulation.staticAircraft.length} parked aircraft · {homePopulation.support.length} support objects · {homePopulation.approachAaaPairs * 2} approach guns
+                    </span>
+                    <span className="k">Enemy field activity</span>
+                    <span>
+                      {enemyFieldActivity.length} populated fields · {enemyFieldActivity.reduce((sum, field) => sum + field.staticAircraft.length, 0)} parked aircraft · {enemyFieldActivity.reduce((sum, field) => sum + field.approachAaaPairs * 2, 0)} approach guns
                     </span>
                   </>
                 )}

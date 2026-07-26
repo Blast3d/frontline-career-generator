@@ -79,9 +79,13 @@ describe("airfield population planning", () => {
     const friendlyFields = world.ds.airfields.filter((field) =>
       field.mapId === "rheinland" && field.side === "allied"
     );
+    const enemyFields = world.ds.airfields.filter((field) =>
+      field.mapId === "rheinland" && field.side === "axis"
+    );
     const home = populations.find((field) => field.role === "home")!;
 
     expect(populations.filter((field) => field.side === "allied")).toHaveLength(friendlyFields.length);
+    expect(populations.filter((field) => field.side === "axis")).toHaveLength(enemyFields.length);
     expect(home.airfieldId).toBe("af_y29_asch");
     expect(home.staticAircraft).toHaveLength(home.staticBudget);
     expect(new Set(home.staticAircraft.map((aircraft) => aircraft.slotId)).size)
@@ -121,9 +125,11 @@ describe("airfield population planning", () => {
     }
 
     const defenses = draft.plan.groundObjects.filter((object) => object.role === "airfield_defense");
-    for (const population of populations.filter((field) => field.side === "allied")) {
+    for (const population of populations) {
       expect(defenses.filter((object) => object.defenseId === population.airfieldId))
         .toHaveLength(population.approachAaaPairs * 2);
+      expect(defenses.filter((object) => object.defenseId === population.airfieldId)
+        .every((object) => object.side === population.side)).toBe(true);
     }
     expect(validatePlan(
       world,
@@ -134,6 +140,18 @@ describe("airfield population planning", () => {
     ).filter((issue) => issue.level === "error")).toHaveLength(0);
     expect(draft.briefing).toContain("AIRFIELD OPERATIONS");
     expect(draft.briefing).toContain("guns covering the landing approach");
+    expect(draft.briefing).toContain(`${enemyFields.length} populated enemy fields`);
+    for (const population of populations.filter((field) => field.side === "axis")) {
+      expect(population.staticAircraft.length).toBeGreaterThan(0);
+      expect(population.staticAircraft.every((aircraft) =>
+        world.aircraftType(aircraft.typeId).side === "axis"
+      )).toBe(true);
+      expect(population.support.some((item) =>
+        item.kind === "staff_vehicle" &&
+        item.asset.type === "block" &&
+        item.asset.base === "static_opel"
+      )).toBe(true);
+    }
   });
 
   it("scales static budgets and keeps damage scenery bounded outside movement areas", () => {

@@ -14,6 +14,7 @@ import {
   frontBattleCount,
   frontSmokeColumnCount,
   friendlyPatrolCount,
+  homeAirfieldRaidChance,
   missionLengthFactor,
   objectiveAaaCount,
   objectiveResponseChance
@@ -51,7 +52,11 @@ export interface EnemyFlightPlan {
   route: Array<{ x: number; z: number; altM: number; speedKph: number }>;
 }
 
-export type AmbientFlightPurpose = "friendly_patrol" | "enemy_fighter_sortie" | "enemy_bombing_raid";
+export type AmbientFlightPurpose =
+  | "friendly_patrol"
+  | "enemy_fighter_sortie"
+  | "enemy_bombing_raid"
+  | "enemy_bomber_escort";
 
 export interface AmbientFlightPlan {
   side: Side;
@@ -62,6 +67,14 @@ export interface AmbientFlightPlan {
   skill: number;
   payloadId: number;
   startDelaySec: number;
+  /** Stable package identity used to link coordinated ambient flights. */
+  flightId?: string;
+  /** The flight whose leader this flight receives an IL-2 Cover command for. */
+  coverTargetFlightId?: string;
+  /** Seconds after this flight starts before Cover is force-completed for egress. */
+  coverDurationSec?: number;
+  /** Route point activated when the Cover command ends. */
+  coverUntilRouteIndex?: number;
   route: Array<{ x: number; z: number; altM: number; speedKph: number }>;
   attack: {
     mode: "air" | "ground";
@@ -130,6 +143,8 @@ export interface MissionPlan {
   date: string;
   timeHHMM: string;
   airStart: boolean;
+  /** Standalone observation missions may protect only the player's aircraft. */
+  playerInvulnerable?: boolean;
   homeField: MissionAirfield;
   /** Destination runway. Older saved drafts omit this and land back at homeField. */
   landingField?: MissionAirfield;
@@ -157,8 +172,6 @@ export interface MissionPlan {
   weather: WeatherRoll;
   estFlightMin: number;
 }
-
-export const AMBIENT_BOMBING_RAID_CHANCE = 0.1;
 
 interface TargetChoice {
   pt: Pt;
@@ -959,25 +972,25 @@ function addAmbientConvoys(
   });
 }
 
-function addFriendlyAirfieldDefenses(
+function addAirfieldDefenses(
   world: World,
   mapId: string,
-  friendlySide: Side,
   populations: AirfieldPopulationPlan[],
   groundObjects: GroundObjectPlan[],
   rng: Rng
 ): void {
-  const aaaPool = world.vehiclesFor(friendlySide, "aaa", mapId);
-  if (!aaaPool.length) return;
   const map = world.map(mapId);
 
-  for (const population of populations.filter((candidate) => candidate.side === friendlySide)) {
+  for (const population of populations) {
+    const aaaPool = world.vehiclesFor(population.side, "aaa", mapId);
+    if (!aaaPool.length) continue;
     const field = world.airfield(population.airfieldId);
-    const tracerIds = friendlySide === "allied"
+    const tracerIds = population.side === "allied"
       ? ["us_m16", "mg_61k", "us_bofors", "zis5_52k"]
       : ["flak38", "flak37"];
     const preferred = aaaPool.filter((candidate) => tracerIds.includes(candidate.id));
     const defenses = preferred.length ? preferred : aaaPool;
+    const fieldRng = rng.fork(population.airfieldId);
     const sites = buildApproachDefenseSites(
       field,
       population.approachAaaPairs,
@@ -987,12 +1000,12 @@ function addFriendlyAirfieldDefenses(
 
     sites.forEach((position, index) => {
       groundObjects.push({
-        vehicleTypeId: defenses[(index + rng.int(0, defenses.length - 1)) % defenses.length].id,
+        vehicleTypeId: defenses[(index + fieldRng.int(0, defenses.length - 1)) % defenses.length].id,
         x: position.x,
         y: field.y,
         z: position.z,
         headingDeg: (field.heading + 180) % 360,
-        side: friendlySide,
+        side: population.side,
         role: "airfield_defense",
         defenseId: field.id
       });
@@ -1112,9 +1125,10 @@ function buildBombingRaid(
   return {
     side: squadron.side,
     purpose: "enemy_bombing_raid",
+    flightId: "home-field-raid-bombers",
     squadronId: squadron.id,
     typeId: type.id,
-    count: rng.int(2, squadron.role === "level_bomber" ? 3 : 2),
+    count: rng.int(squadron.role === "level_bomber" ? 3 : 2, squadron.role === "level_bomber" ? 4 : 2),
     skill: Math.min(1, Math.max(0.2, squadron.quality + rng.range(-0.1, 0.1))),
     payloadId: payload.id,
     startDelaySec: rng.int(90, 240),
@@ -1137,11 +1151,81 @@ function buildBombingRaid(
   };
 }
 
+function routeDurationSec(
+  route: AmbientFlightPlan["route"],
+  fromIndex: number,
+  throughIndex: number
+): number {
+  let durationSec = 0;
+  for (let index = Math.max(1, fromIndex + 1); index <= throughIndex; index++) {
+    const previous = route[index - 1];
+    const current = route[index];
+    durationSec += dist(previous, current) / Math.max(1, current.speedKph / 3.6);
+  }
+  return durationSec;
+}
+
+function buildBomberEscort(
+  world: World,
+  squadron: SquadronDef,
+  date: string,
+  bombers: AmbientFlightPlan,
+  mapSize: { x: number; z: number },
+  rng: Rng
+): AmbientFlightPlan {
+  const type = world.squadronAircraftType(squadron, date);
+  const outbound = dir(bombers.route[0], bombers.route[1]);
+  const cross = perp(outbound);
+  const escortAltitude = Math.min(type.maxAltM - 300, bombers.route[0].altM + 300);
+  const route = bombers.route.map((waypoint, index) => {
+    const lateralM = index <= 1 ? 650 : index === 2 ? 900 : 500;
+    const point = clampToMap(add(waypoint, scale(cross, lateralM)), mapSize.x, mapSize.z);
+    return {
+      ...point,
+      altM: escortAltitude,
+      speedKph: index <= 1 ? type.cruiseKph : Math.min(type.cruiseKph, waypoint.speedKph + 30)
+    };
+  });
+  const payload = type.payloads.find((candidate) => candidate.kind === "guns") ?? type.payloads[0];
+  const coverUntilRouteIndex = 3;
+  const coverDurationSec = Math.ceil(
+    routeDurationSec(bombers.route, 0, bombers.attack.routeIndex) +
+    bombers.attack.durationSec +
+    routeDurationSec(bombers.route, bombers.attack.routeIndex, coverUntilRouteIndex)
+  );
+
+  return {
+    side: squadron.side,
+    purpose: "enemy_bomber_escort",
+    flightId: "home-field-raid-escort",
+    coverTargetFlightId: bombers.flightId,
+    coverDurationSec,
+    coverUntilRouteIndex,
+    squadronId: squadron.id,
+    typeId: type.id,
+    count: rng.int(2, 3),
+    skill: Math.min(1, Math.max(0.2, squadron.quality + rng.range(-0.1, 0.1))),
+    payloadId: payload.id,
+    startDelaySec: bombers.startDelaySec,
+    route,
+    attack: {
+      mode: "air",
+      routeIndex: bombers.attack.routeIndex,
+      x: bombers.attack.x,
+      y: escortAltitude,
+      z: bombers.attack.z,
+      radiusM: 7000,
+      durationSec: bombers.attack.durationSec
+    }
+  };
+}
+
 function buildAmbientFlights(
   world: World,
   mapId: string,
   date: string,
   playerSquadron: SquadronDef,
+  homeField: Airfield,
   route: Pt[],
   front: Pt[],
   primaryTarget: Pt,
@@ -1200,25 +1284,42 @@ function buildAmbientFlights(
     const aircraft = world.squadronAircraftType(candidate, date);
     return aircraft.payloads.some((payload) => payload.kind === "bombs" || payload.kind === "mixed");
   });
-  const friendlyFields = world.ds.airfields.filter((candidate) =>
-    candidate.mapId === mapId && candidate.side === playerSquadron.side
-  );
-  if (strikeSquadrons.length && friendlyFields.length && rng.chance(AMBIENT_BOMBING_RAID_CHANCE)) {
-    const targetFields = [...friendlyFields]
-      .sort((a, b) => distToPolyline(a, route).d - distToPolyline(b, route).d)
-      .slice(0, Math.min(3, friendlyFields.length));
-    const squadron = rng.pick(strikeSquadrons);
+  const raidRng = rng.fork("home-field-raid");
+  if (strikeSquadrons.length && raidRng.chance(homeAirfieldRaidChance(enemyDensity))) {
+    const bomberSquadrons = strikeSquadrons.filter((candidate) => candidate.role === "level_bomber");
+    const squadron = raidRng.pick(bomberSquadrons.length ? bomberSquadrons : strikeSquadrons);
     const flight = buildBombingRaid(
       world,
       squadron,
       date,
-      rng.pick(targetFields),
+      homeField,
       weather,
       mapSize,
-      rng
+      raidRng.fork("bombers")
     );
-    flight.skill = enemyPilotSkill(squadron.quality, enemySkillPreference, rng.range(-0.1, 0.1));
+    flight.skill = enemyPilotSkill(
+      squadron.quality,
+      enemySkillPreference,
+      raidRng.range(-0.1, 0.1)
+    );
     flights.push(flight);
+    if (enemyFighters.length) {
+      const escortSquadron = raidRng.pick(enemyFighters);
+      const escort = buildBomberEscort(
+        world,
+        escortSquadron,
+        date,
+        flight,
+        mapSize,
+        raidRng.fork("escort")
+      );
+      escort.skill = enemyPilotSkill(
+        escortSquadron.quality,
+        enemySkillPreference,
+        raidRng.range(-0.1, 0.1)
+      );
+      flights.push(escort);
+    }
   }
 
   return flights;
@@ -1390,10 +1491,9 @@ export function planMission(
     fallbackTypeId: type.id,
     fallbackService: sq.service
   });
-  addFriendlyAirfieldDefenses(
+  addAirfieldDefenses(
     world,
     camp.mapId,
-    sq.side,
     airfieldPopulations,
     groundObjects,
     ambientRng.fork("airfield-defenses")
@@ -1444,6 +1544,7 @@ export function planMission(
     camp.mapId,
     camp.currentDate,
     sq,
+    field,
     routePoints,
     currentFront,
     target,

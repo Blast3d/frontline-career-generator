@@ -732,8 +732,7 @@ export function buildAirfieldPopulations(
     isActiveSquadron(squadron, options.date)
   );
   const selectedFields = world.ds.airfields.filter((field) =>
-    field.mapId === options.mapId &&
-    (field.side === options.friendlySide || field.id === options.targetAirfieldId)
+    field.mapId === options.mapId
   );
 
   return selectedFields.map((field) => {

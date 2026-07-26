@@ -273,6 +273,31 @@
     "callsigns": []
   },
   {
+    "id": "lw_kg66_i",
+    "code": "I./KG 66",
+    "name": "I. Gruppe, Kampfgeschwader 66",
+    "service": "luftwaffe",
+    "side": "axis",
+    "role": "level_bomber",
+    "mapId": "rheinland",
+    "basing": [
+      {
+        "from": "1944-12-15",
+        "airfieldId": "af_guetersloh"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1944-12-15",
+        "typeId": "ju88a4"
+      }
+    ],
+    "establishment": 8,
+    "quality": 0.55,
+    "callsigns": [],
+    "note": "Ardennes night-raider representation. I./KG 66 operated faster Ju 88S and Ju 188 variants; the shipped IL-2 Ju 88 A-4 is used as the closest available bomber."
+  },
+  {
     "id": "vvs_237iap",
     "code": "237 IAP",
     "name": "237th Fighter Aviation Regiment",

@@ -217,20 +217,33 @@ describe("ambient war layer", () => {
     expect(combinedPatrolDraft!.briefing).toContain("Independent enemy fighter sorties");
 
     const raid = raidDraft!.plan.ambientFlights!.find((flight) => flight.purpose === "enemy_bombing_raid")!;
+    const escort = raidDraft!.plan.ambientFlights!.find(
+      (flight) => flight.purpose === "enemy_bomber_escort"
+    )!;
     const raidType = world.aircraftType(raid.typeId);
     const payload = raidType.payloads.find((candidate) => candidate.id === raid.payloadId)!;
-    const targetIsFriendlyField = world.ds.airfields.some((field) =>
-      field.mapId === "rheinland" &&
-      field.side === "allied" &&
-      field.x === raid.attack.x &&
-      field.z === raid.attack.z
-    );
+    const escortType = world.aircraftType(escort.typeId);
+    const escortPayload = escortType.payloads.find((candidate) => candidate.id === escort.payloadId)!;
+    const homeField = world.airfield(raidDraft!.plan.homeField.id);
 
+    expect(raid.typeId).toBe("ju88a4");
     expect(["bombs", "mixed"]).toContain(payload.kind);
     expect(raid.attack.mode).toBe("ground");
     expect(raid.attack.routeIndex).toBe(2);
     expect(raid.route).toHaveLength(5);
-    expect(targetIsFriendlyField).toBe(true);
+    expect(raid.count).toBeGreaterThanOrEqual(3);
+    expect(raid.count).toBeLessThanOrEqual(4);
+    expect(raid.attack.x).toBe(homeField.x);
+    expect(raid.attack.z).toBe(homeField.z);
+    expect(escort).toBeDefined();
+    expect(escort.coverTargetFlightId).toBe(raid.flightId);
+    expect(escort.startDelaySec).toBe(raid.startDelaySec);
+    expect(escort.coverDurationSec).toBeGreaterThan(raid.attack.durationSec);
+    expect(escort.coverUntilRouteIndex).toBe(3);
+    expect(escort.route).toHaveLength(raid.route.length);
+    expect(escort.count).toBeGreaterThanOrEqual(2);
+    expect(escort.count).toBeLessThanOrEqual(3);
+    expect(escortPayload.kind).toBe("guns");
 
     const text = previewMissionText(world, raidDraft!, "rheinland");
     const built = buildMissionFile(
@@ -241,14 +254,54 @@ describe("ambient war layer", () => {
       raidDraft!.briefing
     );
     expect(text).toContain("Bombing raid");
+    expect(text).toContain("Bomber escort");
     expect(text).toContain('Name = "Bomb assigned area";');
+    expect(text).toContain("MCU_CMD_Cover");
+    expect(text).toContain('Name = "Cover bomber formation";');
+    expect(text).toContain("CoverGroup = 1;");
+    expect(text).toContain("MCU_CMD_ForceComplete");
+    expect(text).toContain('Name = "Bomber escort egress timer";');
+    const ambientFlights = raidDraft!.plan.ambientFlights!;
+    const bomberNumber = ambientFlights.indexOf(raid) + 1;
+    const escortNumber = ambientFlights.indexOf(escort) + 1;
+    const planeBlocks = text.match(/^Plane\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [];
+    const bomberLeader = planeBlocks.find((block) =>
+      block.includes(`Name = "Bombing raid ${bomberNumber}-1";`)
+    )!;
+    const escortLeader = planeBlocks.find((block) =>
+      block.includes(`Name = "Bomber escort ${escortNumber}-1";`)
+    )!;
+    const bomberEntity = Number(bomberLeader.match(/LinkTrId = (\d+);/)?.[1]);
+    const escortEntity = Number(escortLeader.match(/LinkTrId = (\d+);/)?.[1]);
+    const coverBlock = (text.match(/^MCU_CMD_Cover\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [])[0];
+    const forceCompleteBlock = (
+      text.match(/^MCU_CMD_ForceComplete\r?\n\{[\s\S]*?^\}\r?$/gm) ?? []
+    ).find((block) => block.includes('Name = "Bomber escort cover complete";'))!;
+    expect(coverBlock).toContain(`Targets = [${bomberEntity}];`);
+    expect(coverBlock).toContain(`Objects = [${escortEntity}];`);
+    expect(forceCompleteBlock).toContain(`Objects = [${escortEntity}];`);
     expect(built.lcStrings.some((label) => label.startsWith("FRIENDLY PATROL AREA |"))).toBe(true);
     expect(built.lcStrings.some(
-      (label) => label.startsWith("REPORTED ENEMY BOMBER ROUTE |")
+      (label) => label.startsWith(`REPORTED ENEMY BOMBER ROUTE | ${raid.count} BOMBERS / ${escort.count} ESCORTS`)
     )).toBe(true);
     expect(text).toContain("AttackGround = 1;");
     expect(text).toContain("MCU_Delete");
-    expect(raidDraft!.briefing).toContain("enemy bombing formation");
+    expect(raidDraft!.briefing).toContain(`enemy bombers with ${escort.count} fighter escorts inbound to Y-29 Asch`);
+
+    const observationText = buildMissionFile(
+      world,
+      { ...raidDraft!.plan, playerInvulnerable: true },
+      "rheinland",
+      "Invulnerable Raid Observation",
+      raidDraft!.briefing
+    ).missionText;
+    const player = raidDraft!.plan.crew.find((slot) => slot.isPlayerSeat)!;
+    const observationPlaneBlocks = observationText.match(/^Plane\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [];
+    const playerBlock = observationPlaneBlocks
+      .find((block) => block.includes(`Name = "${player.pilotName} ${player.marking}"`))!;
+    expect(playerBlock).toContain("Vulnerable = 0;");
+    expect(observationPlaneBlocks.filter((block) => block.includes("Vulnerable = 0;")))
+      .toHaveLength(1);
   });
 
   it("populates and defends friendly airfields, services the home field, and marks the contested front", async () => {
@@ -282,10 +335,10 @@ describe("ambient war layer", () => {
     expect(friendlyFields.every((field) => field.populationAnchors?.length)).toBe(true);
     expect(friendlyPopulations).toHaveLength(friendlyFields.length);
     expect(defenses).toHaveLength(
-      friendlyPopulations.reduce((sum, field) => sum + field.approachAaaPairs * 2, 0)
+      populations.reduce((sum, field) => sum + field.approachAaaPairs * 2, 0)
     );
     expect(new Set(defenses.map((object) => object.defenseId))).toEqual(
-      new Set(friendlyFields.map((field) => field.id))
+      new Set(populations.map((field) => field.airfieldId))
     );
     expect(draft.plan.frontLine).toHaveLength(world.frontLine("rheinland", draft.plan.date).length);
 

@@ -135,6 +135,8 @@ export function SettingsTab() {
                     <span>{pct(preview.objectiveResponseMin)}-{pct(preview.objectiveResponseMax)}</span>
                     <span className="k">Independent enemy patrol</span>
                     <span>{pct(preview.ambientEnemyPatrolChance)}</span>
+                    <span className="k">Escorted home-field raid</span>
+                    <span>{pct(preview.homeAirfieldRaidChance)}</span>
                     <span className="k">Friendly AO patrols</span>
                     <span>{preview.friendlyPatrolCount}</span>
                     <span className="k">Moving road convoys</span>

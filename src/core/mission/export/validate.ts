@@ -47,9 +47,21 @@ export function validatePlan(
     const et = world.aircraftType(ef.typeId);
     need(et.contentPack, `Enemy aircraft ${et.name}`);
   }
-  for (const flight of plan.ambientFlights ?? []) {
+  const ambientFlights = plan.ambientFlights ?? [];
+  const ambientFlightIds = new Set<string>();
+  for (const [flightIndex, flight] of ambientFlights.entries()) {
     const aircraft = world.aircraftType(flight.typeId);
     need(aircraft.contentPack, `Ambient aircraft ${aircraft.name}`);
+    if (flight.flightId) {
+      if (ambientFlightIds.has(flight.flightId)) {
+        issues.push({
+          level: "error",
+          code: "ambient-flight-id-duplicate",
+          message: `Ambient flight id "${flight.flightId}" is duplicated.`
+        });
+      }
+      ambientFlightIds.add(flight.flightId);
+    }
     if (flight.route.length < 2) {
       issues.push({
         level: "error",
@@ -63,6 +75,30 @@ export function validatePlan(
         code: "ambient-attack-route",
         message: `${aircraft.name} ambient attack is not attached to a valid route point.`
       });
+    }
+    if (flight.coverTargetFlightId) {
+      const targetIndex = ambientFlights.findIndex((candidate) =>
+        candidate.flightId === flight.coverTargetFlightId
+      );
+      if (targetIndex < 0 || targetIndex >= flightIndex) {
+        issues.push({
+          level: "error",
+          code: "ambient-cover-target",
+          message: `${aircraft.name} escort does not follow a previously defined cover target.`
+        });
+      }
+      if (
+        !Number.isFinite(flight.coverDurationSec) ||
+        (flight.coverDurationSec ?? 0) <= 0 ||
+        (flight.coverUntilRouteIndex ?? 0) < 2 ||
+        (flight.coverUntilRouteIndex ?? 0) >= flight.route.length
+      ) {
+        issues.push({
+          level: "error",
+          code: "ambient-cover-sequence",
+          message: `${aircraft.name} escort has an invalid cover duration or egress route point.`
+        });
+      }
     }
   }
   for (const g of plan.groundObjects) {

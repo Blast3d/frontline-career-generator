@@ -7,6 +7,7 @@ import {
   frontBattleCount,
   frontSmokeColumnCount,
   friendlyPatrolCount,
+  homeAirfieldRaidChance,
   missionPreferencePreview,
   objectiveAaaCount,
   objectiveResponseChance
@@ -20,6 +21,7 @@ describe("mission preference effects", () => {
     expect(preview.objectiveResponseMin).toBeCloseTo(0.525);
     expect(preview.objectiveResponseMax).toBeCloseTo(0.725);
     expect(preview.ambientEnemyPatrolChance).toBeCloseTo(0.425);
+    expect(preview.homeAirfieldRaidChance).toBeCloseTo(0.1);
     expect(preview.friendlyPatrolCount).toBe(2);
     expect(preview.convoyCount).toBe(2);
     expect(preview.frontBattleCount).toBe(2);
@@ -36,6 +38,8 @@ describe("mission preference effects", () => {
     expect(objectiveResponseChance(2, 200)).toBe(1);
     expect(ambientEnemyPatrolChance(-1)).toBe(0.25);
     expect(ambientEnemyPatrolChance(2)).toBe(0.6);
+    expect(homeAirfieldRaidChance(-1)).toBe(0.05);
+    expect(homeAirfieldRaidChance(2)).toBeCloseTo(0.15);
     expect(friendlyPatrolCount(0)).toBe(1);
     expect(friendlyPatrolCount(0.5)).toBe(2);
     expect(friendlyPatrolCount(1)).toBe(3);

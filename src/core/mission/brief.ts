@@ -66,6 +66,7 @@ export function buildBriefing(world: World, plan: MissionPlan, template: Mission
   const friendlyPatrols = ambientFlights.filter((flight) => flight.purpose === "friendly_patrol");
   const enemySorties = ambientFlights.filter((flight) => flight.purpose === "enemy_fighter_sortie");
   const bombingRaids = ambientFlights.filter((flight) => flight.purpose === "enemy_bombing_raid");
+  const bomberEscorts = ambientFlights.filter((flight) => flight.purpose === "enemy_bomber_escort");
   if (friendlyPatrols.length) {
     sectorActivity.push(
       `${friendlyPatrols.reduce((sum, flight) => sum + flight.count, 0)} friendly fighters in ${friendlyPatrols.length} patrols are operating across the wider sector.`
@@ -78,7 +79,8 @@ export function buildBriefing(world: World, plan: MissionPlan, template: Mission
   }
   if (bombingRaids.length) {
     sectorActivity.push(
-      `Signals intelligence reports an enemy bombing formation crossing the sector toward a friendly installation.`
+      `Signals intelligence reports ${bombingRaids.reduce((sum, flight) => sum + flight.count, 0)} enemy bombers ` +
+      `with ${bomberEscorts.reduce((sum, flight) => sum + flight.count, 0)} fighter escorts inbound to ${plan.homeField.name}.`
     );
   }
   const groundBattles = new Set(
@@ -135,6 +137,15 @@ export function buildBriefing(world: World, plan: MissionPlan, template: Mission
       `${affected.length
         ? `; ${affected.map((field) => `${field.name} is ${fieldStateLabel(field.state)}`).join(", ")}`
         : ""}.`
+    );
+  }
+  const enemyFields = fieldPopulations.filter((field) => field.side !== sq.side);
+  if (enemyFields.length) {
+    const parkedAircraft = enemyFields.reduce((sum, field) => sum + field.staticAircraft.length, 0);
+    const approachGuns = enemyFields.reduce((sum, field) => sum + field.approachAaaPairs * 2, 0);
+    airfieldOperations.push(
+      `Intelligence identifies ${enemyFields.length} populated enemy fields with approximately ` +
+      `${parkedAircraft} dispersed aircraft and ${approachGuns} approach-defense guns across the map.`
     );
   }
 

@@ -23,6 +23,10 @@ export function ambientEnemyPatrolChance(enemyDensity: number): number {
   return clamp01(0.25 + clamp01(enemyDensity) * 0.35);
 }
 
+export function homeAirfieldRaidChance(enemyDensity: number): number {
+  return 0.05 + clamp01(enemyDensity) * 0.1;
+}
+
 export function friendlyPatrolCount(activityDensity: number): number {
   const density = clamp01(activityDensity);
   if (density >= 0.75) return 3;
@@ -70,6 +74,7 @@ export interface MissionPreferencePreview {
   objectiveResponseMin: number;
   objectiveResponseMax: number;
   ambientEnemyPatrolChance: number;
+  homeAirfieldRaidChance: number;
   friendlyPatrolCount: number;
   convoyCount: number;
   frontBattleCount: number;
@@ -87,6 +92,7 @@ export function missionPreferencePreview(prefs: CampaignPrefs): MissionPreferenc
     objectiveResponseMin: objectiveResponseChance(prefs.enemyDensity, 0),
     objectiveResponseMax: objectiveResponseChance(prefs.enemyDensity, 20),
     ambientEnemyPatrolChance: ambientEnemyPatrolChance(prefs.enemyDensity),
+    homeAirfieldRaidChance: homeAirfieldRaidChance(prefs.enemyDensity),
     friendlyPatrolCount: friendlyPatrolCount(prefs.enemyDensity),
     convoyCount: ambientConvoyCount(prefs.enemyDensity),
     frontBattleCount: frontBattleCount(prefs.aaaDensity),
