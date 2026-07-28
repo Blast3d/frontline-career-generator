@@ -1,6 +1,7 @@
 import { Db } from "../db/database.js";
 import { Rng } from "../util/rng.js";
 import { newId } from "../util/id.js";
+import { appendPilotHistory } from "../campaign/history.js";
 
 /** Victory-claim adjudication, in the period spirit: you only get what you claim,
  *  claims need corroboration, and over-claiming past what the wing saw gets denied.
@@ -70,6 +71,10 @@ export function adjudicateClaims(
 }
 
 export function persistClaims(db: Db, campaignId: string, missionId: string, claims: AdjudicatedClaim[]): void {
+  const mission = db.get(
+    "SELECT date, turn FROM missions WHERE id=? AND campaign_id=?",
+    [missionId, campaignId]
+  );
   for (const c of claims) {
     db.run(
       `INSERT INTO claims (id, campaign_id, mission_id, pilot_id, kind, target, log_verified, status, notes)
@@ -83,6 +88,29 @@ export function persistClaims(db: Db, campaignId: string, missionId: string, cla
           : "UPDATE pilots SET ground_victories=ground_victories+1, career_points=career_points+1 WHERE id=?",
         [c.pilotId]
       );
+      const pilot = db.get(
+        "SELECT squadron_id FROM pilots WHERE id=? AND campaign_id=?",
+        [c.pilotId, campaignId]
+      );
+      if (mission && pilot) {
+        appendPilotHistory(db, {
+          campaignId,
+          pilotId: c.pilotId,
+          squadronId: String(pilot.squadron_id),
+          missionId,
+          date: String(mission.date),
+          turn: Number(mission.turn),
+          kind: "victory",
+          source: "flown",
+          summary: `${c.kind === "air" ? "Aerial" : "Ground"} victory confirmed: ${c.target}.`,
+          details: {
+            victoryKind: c.kind,
+            target: c.target,
+            logVerified: c.logVerified,
+            claimId: c.id
+          }
+        });
+      }
     } else {
       db.run("UPDATE pilots SET claims_denied = claims_denied + 1 WHERE id=?", [c.pilotId]);
     }

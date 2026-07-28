@@ -128,6 +128,21 @@ describe("mission logistics scoring", () => {
     expect(shakenUnit.penaltyMultiplier).toBeGreaterThan(steadyUnit.penaltyMultiplier);
   });
 
+  it("uses the correct singular and plural fatality labels", () => {
+    const score = (count: number) => scoreMissionOutcome({
+      side: "allied",
+      targetKind: "airfield",
+      payloadKind: "bombs",
+      morale: 0.5,
+      aar: aar(Array.from({ length: count }, (_, index) =>
+        crew({ pilotId: `pilot-${index + 1}`, pilotDied: true })
+      ))
+    }).breakdown.find((component) => component.key === "pilot_losses")?.detail;
+
+    expect(score(1)).toBe("1 fatality");
+    expect(score(2)).toBe("2 fatalities");
+  });
+
   it("credits only the player's coalition objective result", () => {
     const report = scoreMissionOutcome({
       side: "allied",
@@ -507,6 +522,22 @@ describe("persistent logistics and ace progression", () => {
     expect(serviceBlock).toContain("RepairFriendlies = 0;");
     expect(serviceBlock).toContain("RearmFriendlies = 0;");
     expect(serviceBlock).toContain("RefuelFriendlies = 0;");
+    expect(serviceBlock).toContain("RepairTime = 0;");
+    expect(serviceBlock).toContain("RearmTime = 0;");
+    expect(serviceBlock).toContain("RefuelTime = 0;");
+    const serviceX = Number(serviceBlock.match(/XPos = ([-\d.]+);/)?.[1]);
+    const serviceZ = Number(serviceBlock.match(/ZPos = ([-\d.]+);/)?.[1]);
+    expect(Math.hypot(
+      serviceX - draft.plan.homeField.x,
+      serviceZ - draft.plan.homeField.z
+    )).toBeLessThan(300);
+    const serviceLabelId = built.lcStrings.indexOf("FIELD SERVICE | SUPPLIES EXHAUSTED");
+    const serviceIcon = (built.missionText.match(/^MCU_Icon\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [])
+      .find((block) => block.includes(`LCName = ${serviceLabelId};`))!;
+    expect(serviceIcon).toContain("IconId = 901;");
+    expect(serviceIcon).toContain("GColor = 255;");
+    expect(serviceIcon).toContain(`XPos = ${serviceX.toFixed(3)};`);
+    expect(serviceIcon).toContain(`ZPos = ${serviceZ.toFixed(3)};`);
     expect(playerPlane).toContain(`Fuel = ${policy.startingFuelFraction.toFixed(3)};`);
     expect(built.lcStrings).toContain("FIELD SERVICE | SUPPLIES EXHAUSTED");
   });

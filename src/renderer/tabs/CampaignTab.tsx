@@ -80,7 +80,7 @@ export function CampaignTab() {
           <Panel title="Squadrons in sector" flush>
             <table className="grid">
               <thead>
-                <tr><th>Unit</th><th>Side</th><th>Type</th><th>Field</th><th>Serviceable</th><th>Pilots</th><th>Morale</th></tr>
+                <tr><th>Unit</th><th>Side</th><th>Type</th><th>Field</th><th>Strength</th><th>Pilots</th><th>Morale</th></tr>
               </thead>
               <tbody>
                 {d.boards.map((b) => (
@@ -89,9 +89,13 @@ export function CampaignTab() {
                     <td><Chip kind={b.squadron.side === "allied" ? "ok" : "bad"}>{SERVICE_SHORT[b.squadron.service] ?? b.squadron.side}</Chip></td>
                     <td className="small">{b.typeName}</td>
                     <td className="small">{b.airfieldName}</td>
-                    <td className="mono">{b.ready} <span className="dim small">rdy</span> / {b.damaged + b.repair} <span className="dim small">shop</span></td>
-                    <td className="mono">{b.activePilots}</td>
-                    <td><Bar v={b.morale} warnBelow={0.5} badBelow={0.3} /></td>
+                    <td className="mono">
+                      {b.friendly
+                        ? <>{b.ready} <span className="dim small">rdy</span> / {(b.damaged ?? 0) + (b.repair ?? 0)} <span className="dim small">shop</span></>
+                        : b.strength}
+                    </td>
+                    <td className="mono">{b.activePilots ?? "?"}</td>
+                    <td>{b.morale === null ? "?" : <Bar v={b.morale} warnBelow={0.5} badBelow={0.3} />}</td>
                   </tr>
                 ))}
               </tbody>
@@ -131,6 +135,21 @@ export function CampaignTab() {
               <span className="k">Axis munitions</span><span><Bar v={d.camp.munitionsAxis} warnBelow={0.35} /> {pct(d.camp.munitionsAxis)}</span>
               <span className="k">Axis momentum</span><span className="mono">{momentum(d.camp.logisticsMomentumAxis)}</span>
               <span className="k">Squadron morale</span><span><Bar v={d.readiness.squadronMorale} warnBelow={0.45} /> {pct(d.readiness.squadronMorale)}</span>
+              <span className="k">Operational viability</span>
+              <span className="small" style={{ textTransform: "capitalize" }}>
+                {d.readiness.operationalViability?.state.replaceAll("_", " ") ?? "unknown"} ·{" "}
+                {d.readiness.operationalViability?.sortieCapacity ?? 0} crews/airframes ready
+              </span>
+              {d.readiness.operationalViability?.conversion && (
+                <>
+                  <span className="k">Aircraft conversion</span>
+                  <span className="small">
+                    {d.readiness.operationalViability.conversion.fromTypeIds.join(", ")} →{" "}
+                    {d.readiness.operationalViability.conversion.toTypeIds.join(", ")} · minimum period through{" "}
+                    {d.readiness.operationalViability.conversion.expectedEndDate}
+                  </span>
+                </>
+              )}
               <span className="k">Home field service</span>
               <span className="small">{d.readiness.fieldService.label.replace("FIELD SERVICE | ", "")}</span>
               <span className="k">Repair queue</span>

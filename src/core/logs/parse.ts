@@ -30,6 +30,14 @@ export interface LogSet {
 
 const NAME_RE = /^missionReport\((.+?)\)\[(\d+)\]\.txt$/i;
 
+/** IL-2 can append shutdown/noise records after AType:7. They belong to no
+ * active sortie and must never influence the debrief. Keep the terminal line
+ * itself so mission duration remains available. */
+export function trimAfterMissionEnd(lines: readonly LogLine[]): LogLine[] {
+  const endIndex = lines.findIndex((line) => line.atype === 7);
+  return endIndex < 0 ? [...lines] : lines.slice(0, endIndex + 1);
+}
+
 export function parseLogLine(line: string): LogLine | null {
   const m = line.match(/^T:(-?\d+)\s+AType:(\d+)\s*(.*)$/);
   if (!m) return null;
@@ -72,11 +80,12 @@ export function scanLogSets(logDir: string): LogSet[] {
 }
 
 export function parseLogText(raw: string, key: string, files: string[]): LogSet | null {
-  const lines: LogLine[] = [];
+  const parsedLines: LogLine[] = [];
   for (const l of raw.split(/\r?\n/)) {
     const parsed = parseLogLine(l.trim());
-    if (parsed) lines.push(parsed);
+    if (parsed) parsedLines.push(parsed);
   }
+  const lines = trimAfterMissionEnd(parsedLines);
   if (lines.length === 0) return null;
   const start = lines.find((l) => l.atype === 0);
   return {

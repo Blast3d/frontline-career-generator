@@ -6,6 +6,7 @@ import type { MissionScoreReport, ResourceDelta } from "./logistics.js";
 import { addDays } from "../util/dates.js";
 import { newId } from "../util/id.js";
 import type { Rng } from "../util/rng.js";
+import { appendPilotHistory } from "./history.js";
 
 export interface DisciplineReport {
   pilotId: string;
@@ -187,5 +188,46 @@ export function applyLoadoutDiscipline(
       JSON.stringify(report)
     ]
   );
+  const missionTurn = Number(
+    db.get("SELECT turn FROM missions WHERE id=? AND campaign_id=?", [missionId, campaignId])?.turn ?? 0
+  );
+  appendPilotHistory(db, {
+    campaignId,
+    pilotId: check.pilotId,
+    squadronId,
+    missionId,
+    date,
+    turn: missionTurn,
+    kind: "discipline",
+    source: "flown",
+    summary,
+    details: {
+      strikeNumber,
+      outcome,
+      rankBefore,
+      rankAfter,
+      commandLost: report.commandLost,
+      careerPointsLost,
+      suspensionUntil
+    }
+  });
+  if (report.commandLost) {
+    appendPilotHistory(db, {
+      campaignId,
+      pilotId: check.pilotId,
+      squadronId,
+      missionId,
+      date,
+      turn: missionTurn,
+      kind: "appointment",
+      source: "flown",
+      summary: "Removed from command and reassigned as wingman.",
+      details: {
+        fromPosition: String(pilot.flight_position),
+        toPosition: "wingman",
+        reason: "discipline"
+      }
+    });
+  }
   return report;
 }

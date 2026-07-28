@@ -3,11 +3,14 @@ import path from "node:path";
 import { Db } from "../src/core/db/database.js";
 import { loadDatasetPack, World } from "../src/core/data/loader.js";
 import { createCampaign } from "../src/core/campaign/create.js";
+import { shiftedCampaignFront } from "../src/core/campaign/frontline.js";
+import { getCampaign } from "../src/core/campaign/state.js";
 import { generateMission, importAar } from "../src/core/mission/service.js";
 import { parseLogText } from "../src/core/logs/parse.js";
 import { buildAar, mergeLogSets } from "../src/core/logs/aar.js";
 import { adjudicateClaims } from "../src/core/claims/claims.js";
 import { Rng } from "../src/core/util/rng.js";
+import { addDays } from "../src/core/util/dates.js";
 import type { LogSet } from "../src/core/logs/parse.js";
 
 const PACK_DIR = path.join(process.cwd(), "resources", "data", "base");
@@ -100,6 +103,10 @@ describe("logs → AAR → claims", () => {
       { pilotId: player.pilotId, kind: "ground", target: "Opel Blitz", logVerified: true }
     ], ".");
     const after = db.get("SELECT * FROM pilots WHERE id=?", [player.pilotId])!;
+    const pilotHistory = db.all(
+      "SELECT * FROM pilot_history WHERE campaign_id=? AND pilot_id=? ORDER BY rowid",
+      [id, player.pilotId]
+    );
 
     expect(Number(after.sorties)).toBe(Number(before.sorties) + 1);
     expect(Number(after.lead_sorties)).toBe(Number(before.lead_sorties));
@@ -108,10 +115,35 @@ describe("logs → AAR → claims", () => {
     expect(outcome.aar.objectiveResults.some((result) => result.success)).toBe(false);
     expect(outcome.score.impacts.axis.supply).toBeLessThan(0);
     expect(outcome.score.impacts.axis.fuel).toBeLessThan(0);
+    expect(pilotHistory.some((entry) =>
+      entry.kind === "mission_outcome" && entry.source === "flown"
+    )).toBe(true);
+    expect(pilotHistory.filter((entry) => entry.kind === "victory")).toHaveLength(
+      outcome.claims.filter((claim) => claim.status === "confirmed").length
+    );
     const missionResult = db.get("SELECT score, score_json, logistics_impact_json FROM missions WHERE id=?", [draft.id])!;
     expect(Number(missionResult.score)).toBe(outcome.score.score);
     expect(JSON.parse(String(missionResult.score_json)).grade).toBe(outcome.score.grade);
     expect(JSON.parse(String(missionResult.logistics_impact_json)).axis.supply).toBeLessThan(0);
+    const diagnostic = db.get("SELECT * FROM aar_import_attempts WHERE id=?", [outcome.diagnosticId])!;
+    expect(diagnostic).toMatchObject({
+      campaign_id: id,
+      mission_id: draft.id,
+      status: "completed",
+      failed_phase: null
+    });
+    expect(JSON.parse(String(diagnostic.phases_json)).map(
+      (phase: { phase: string }) => phase.phase
+    )).toContain("resolve_turn");
+    const advancedCamp = getCampaign(db, id);
+    const nextDraft = generateMission(db, world, id);
+    expect(advancedCamp.turn).toBe(1);
+    expect(nextDraft.plan.frontLine).toEqual(shiftedCampaignFront(
+      world,
+      advancedCamp.mapId,
+      advancedCamp.currentDate,
+      advancedCamp.frontShiftM
+    ));
   });
 
   it("leaves player configuration unverified when required log fields are missing", async () => {
@@ -186,6 +218,42 @@ describe("logs → AAR → claims", () => {
     expect(outcome.groundKills).toHaveLength(1);
     expect(aar.enemyAircraftDowned).toBe(1);
     expect(aar.groundTargetsDestroyed).toBe(1);
+  });
+
+  it("trims every log source after its terminal mission event", async () => {
+    const db = await Db.open(null);
+    const id = createCampaign(db, world, {
+      name: "Terminal Log Test", datasetId: "base", mapId: "stalingrad",
+      startDate: "1942-11-05", playerName: "T. Pilot", squadronId: "vvs_237iap", seed: 25
+    });
+    const draft = generateMission(db, world, id, {});
+    const player = draft.plan.crew.find((crew) => crew.isPlayerSeat)!;
+    const type = world.aircraftType(player.aircraftTypeId ?? draft.plan.aircraftTypeId);
+    const payload = type.payloads.find((candidate) => candidate.id === player.payloadId)!;
+    const text = syntheticLog(
+      player.pilotName,
+      player.marking,
+      "Multiplayer/FCG_Terminal_Log_Test_T001.msnbin",
+      {
+        aircraftType: type.name,
+        payloadId: payload.id,
+        fuel: draft.plan.fieldService?.startingFuelFraction ?? 0.75,
+        wmMask: payload.wmMask
+      }
+    ) + [
+      "",
+      "T:4300 AType:12 ID:900 TYPE:Bf 109 F-4 COUNTRY:201 NAME:late PID:-1",
+      "T:4310 AType:3 AID:100 TID:900",
+      "T:4320 AType:8 OBJID:2 RES:1 COAL:1"
+    ].join("\n");
+
+    const set = parseLogText(text, "terminal", ["terminal.txt"])!;
+    const aar = buildAar(world, draft.plan, set, "stalingrad", draft.date);
+
+    expect(set.lines.at(-1)?.atype).toBe(7);
+    expect(set.lines.some((line) => line.tick > 4200)).toBe(false);
+    expect(aar.enemyAircraftDowned).toBe(1);
+    expect(aar.objectiveResults).toEqual([]);
   });
 
   it("reports known friendly-country kills without awarding positive kill credit", async () => {
@@ -337,8 +405,173 @@ describe("logs → AAR → claims", () => {
     expect(outcome.score.objectiveSucceeded).toBe(false);
     expect(outcome.aar.objectiveResults).toContainEqual({ success: true, coalition: 1 });
     expect(outcome.discipline.map((report) => report.pilotId)).toEqual([offender.pilotId]);
+    expect(db.all(
+      `SELECT * FROM pilot_history
+       WHERE campaign_id=? AND pilot_id=? AND kind='discipline'`,
+      [id, offender.pilotId]
+    )).toHaveLength(1);
     expect(Number(after.mission_successes)).toBe(Number(before.mission_successes) + 1);
     expect(Number(after.career_points)).toBeGreaterThanOrEqual(Number(before.career_points) + 5);
+  });
+
+  it("atomically reveals and scores intelligence from a successful logged recon return", async () => {
+    const db = await Db.open(null);
+    const id = createCampaign(db, world, {
+      name: "Recon AAR Test", datasetId: "base", mapId: "stalingrad",
+      startDate: "1942-11-05", playerName: "T. Observer", squadronId: "vvs_150bap", seed: 33
+    });
+    const draft = generateMission(db, world, id, { forceTemplateId: "t_recon" });
+    const player = draft.plan.crew.find((crew) => crew.isPlayerSeat)!;
+    const type = world.aircraftType(player.aircraftTypeId ?? draft.plan.aircraftTypeId);
+    const payload = type.payloads.find((candidate) => candidate.id === player.payloadId)!;
+    expect(payload.kind).toBe("camera");
+    const fileBase = "FCG_Recon_AAR_Test_T001";
+    const text = syntheticLog(
+      player.pilotName,
+      player.marking,
+      `Multiplayer/${fileBase}.msnbin`,
+      {
+        aircraftType: type.name,
+        payloadId: payload.id,
+        fuel: draft.plan.fieldService?.startingFuelFraction ?? 0.75,
+        wmMask: payload.wmMask
+      }
+    ).replace(
+      "T:4000 AType:6",
+      "T:3000 AType:8 OBJID:1 RES:1 COAL:1\nT:4000 AType:6"
+    );
+    const set = parseLogText(text, "recon-aar", ["recon-aar.txt"])!;
+    db.run("UPDATE missions SET status='exported', file_base=? WHERE id=?", [fileBase, draft.id]);
+    const beforePilot = db.get("SELECT career_points FROM pilots WHERE id=?", [player.pilotId])!;
+
+    const outcome = importAar(db, world, id, draft.id, [set], [], ".");
+    const reconReward = outcome.score.breakdown.find(
+      (component) => component.key === "intel_discovery"
+    );
+    const playerSortie = db.get(
+      "SELECT * FROM intel_recon_sorties WHERE campaign_id=? AND mission_id=?",
+      [id, draft.id]
+    );
+
+    expect(playerSortie).toMatchObject({ successful: 1, returned: 1 });
+    expect(reconReward?.points).toBe(6);
+    expect(db.all(
+      `SELECT * FROM intel_subjects
+       WHERE campaign_id=? AND observer_side='allied' AND source='recon'
+         AND known_fields_json!='{}'`,
+      [id]
+    ).length).toBeGreaterThan(0);
+    expect(Number(db.get(
+      "SELECT career_points FROM pilots WHERE id=?",
+      [player.pilotId]
+    )?.career_points)).toBeGreaterThan(Number(beforePilot.career_points));
+  });
+
+  it("debriefs Rheinland careers without treating AI-only RAF support as a roster", async () => {
+    const db = await Db.open(null);
+    const id = createCampaign(db, world, {
+      name: "Rheinland AAR Test", datasetId: "base", mapId: "rheinland",
+      startDate: "1944-12-15", playerName: "T. Pilot", squadronId: "us_352fg", seed: 31
+    });
+    const draft = generateMission(db, world, id, {});
+    const player = draft.plan.crew.find((crew) => crew.isPlayerSeat)!;
+    const type = world.aircraftType(player.aircraftTypeId ?? draft.plan.aircraftTypeId);
+    const payload = type.payloads.find((candidate) => candidate.id === player.payloadId)!;
+    const fileBase = "FCG_Rheinland_AAR_Test_T001";
+    const set = parseLogText(
+      syntheticLog(player.pilotName, player.marking, `Multiplayer/${fileBase}.msnbin`, {
+        aircraftType: type.name,
+        payloadId: payload.id,
+        fuel: draft.plan.fieldService?.startingFuelFraction ?? 0.75,
+        wmMask: payload.wmMask
+      }),
+      "rheinland-aar",
+      ["rheinland-aar.txt"]
+    )!;
+    db.run("UPDATE missions SET status='exported', file_base=? WHERE id=?", [fileBase, draft.id]);
+    db.run("UPDATE campaigns SET current_date=? WHERE id=?", ["2026-07-28", id]);
+    db.run(
+      `INSERT INTO replacements (
+         id, campaign_id, kind, squadron_id, stage, eta_date, created_date
+       ) VALUES (?,?,?,?,?,?,?)`,
+      ["legacy-raf-pilot", id, "pilot", "raf_180sq", "depot", draft.date, draft.date]
+    );
+
+    const outcome = importAar(db, world, id, draft.id, [set], [], ".");
+    const camp = getCampaign(db, id);
+
+    expect(outcome.turn.date).toBe(addDays(draft.date, 1));
+    expect(camp.currentDate).toBe(addDays(draft.date, 1));
+    expect(camp.turn).toBe(1);
+    expect(db.get("SELECT status FROM missions WHERE id=?", [draft.id])?.status).toBe("resolved");
+    expect(db.all(
+      "SELECT * FROM replacements WHERE campaign_id=? AND squadron_id='raf_180sq'",
+      [id]
+    )).toEqual([]);
+  });
+
+  it("rolls back the complete debrief when turn resolution fails", async () => {
+    const brokenWorld = new World(structuredClone(loadDatasetPack(PACK_DIR)));
+    const db = await Db.open(null);
+    const id = createCampaign(db, brokenWorld, {
+      name: "Atomic AAR Test", datasetId: "base", mapId: "stalingrad",
+      startDate: "1942-11-05", playerName: "T. Pilot", squadronId: "vvs_237iap", seed: 32
+    });
+    const draft = generateMission(db, brokenWorld, id, {});
+    const player = draft.plan.crew.find((crew) => crew.isPlayerSeat)!;
+    const type = brokenWorld.aircraftType(player.aircraftTypeId ?? draft.plan.aircraftTypeId);
+    const payload = type.payloads.find((candidate) => candidate.id === player.payloadId)!;
+    const fileBase = "FCG_Atomic_AAR_Test_T001";
+    const set = parseLogText(
+      syntheticLog(player.pilotName, player.marking, `Multiplayer/${fileBase}.msnbin`, {
+        aircraftType: type.name,
+        payloadId: payload.id,
+        fuel: draft.plan.fieldService?.startingFuelFraction ?? 0.75,
+        wmMask: payload.wmMask
+      }),
+      "atomic-aar",
+      ["atomic-aar.txt"]
+    )!;
+    db.run("UPDATE missions SET status='exported', file_base=? WHERE id=?", [fileBase, draft.id]);
+    const beforePilot = db.get("SELECT sorties FROM pilots WHERE id=?", [player.pilotId])!;
+    const beforeHistory = Number(db.get(
+      "SELECT COUNT(*) AS n FROM pilot_history WHERE campaign_id=?",
+      [id]
+    )?.n ?? 0);
+    (brokenWorld.squadron("vvs_237iap") as { service: string }).service =
+      "missing-rank-table";
+
+    expect(() => importAar(db, brokenWorld, id, draft.id, [set], [], "."))
+      .toThrow(/No rank table/);
+
+    expect(db.get("SELECT status, result_json FROM missions WHERE id=?", [draft.id]))
+      .toMatchObject({ status: "exported", result_json: null });
+    expect(db.all("SELECT * FROM imported_logs WHERE campaign_id=?", [id])).toEqual([]);
+    expect(db.get("SELECT sorties FROM pilots WHERE id=?", [player.pilotId])?.sorties)
+      .toBe(beforePilot.sorties);
+    expect(Number(db.get(
+      "SELECT COUNT(*) AS n FROM pilot_history WHERE campaign_id=?",
+      [id]
+    )?.n ?? 0)).toBe(beforeHistory);
+    expect(getCampaign(db, id).turn).toBe(0);
+    const diagnostic = db.get(
+      "SELECT * FROM aar_import_attempts WHERE campaign_id=? AND mission_id=?",
+      [id, draft.id]
+    )!;
+    const phases = JSON.parse(String(diagnostic.phases_json)) as Array<{
+      phase: string;
+      status: string;
+      error?: { message: string };
+    }>;
+    expect(diagnostic.status).toBe("failed");
+    expect(diagnostic.failed_phase).toBe("resolve_turn");
+    expect(JSON.parse(String(diagnostic.error_json)).message).toMatch(/No rank table/);
+    expect(phases.find((phase) => phase.phase === "resolve_turn")).toMatchObject({
+      status: "failed",
+      error: { message: expect.stringMatching(/No rank table/) }
+    });
+    expect(phases.find((phase) => phase.phase === "persist_results")?.status)
+      .toBe("rolled_back");
   });
 
   it("adjudicates log-verified claims far more favorably than overclaims", () => {
@@ -364,5 +597,36 @@ describe("logs → AAR → claims", () => {
     // (expected rate ≈ (0.45 + 0.15 + 0.03 + 0.03) / 4 ≈ 0.17).
     expect(overConfirms / (TRIALS * 4)).toBeLessThan(0.3);
     expect(overConfirms / TRIALS).toBeLessThan(1.2);
+  });
+
+  it("keeps a committed debrief successful when diagnostic persistence fails", async () => {
+    const db = await Db.open(null);
+    const id = createCampaign(db, world, {
+      name: "Best Effort Diagnostics", datasetId: "base", mapId: "stalingrad",
+      startDate: "1942-11-05", playerName: "T. Pilot", squadronId: "vvs_237iap", seed: 29
+    });
+    const draft = generateMission(db, world, id);
+    const player = draft.plan.crew.find((crew) => crew.isPlayerSeat)!;
+    const type = world.aircraftType(player.aircraftTypeId ?? draft.plan.aircraftTypeId);
+    const payload = type.payloads.find((candidate) => candidate.id === player.payloadId)!;
+    const fileBase = "FCG_Best_Effort_Diagnostics_T000";
+    const set = parseLogText(
+      syntheticLog(player.pilotName, player.marking, `Multiplayer/${fileBase}.msnbin`, {
+        aircraftType: type.name,
+        payloadId: payload.id,
+        fuel: draft.plan.fieldService?.startingFuelFraction ?? 0.75,
+        wmMask: payload.wmMask
+      }),
+      "best-effort-diagnostics",
+      ["best-effort-diagnostics.txt"]
+    )!;
+    db.run("UPDATE missions SET status='exported', file_base=? WHERE id=?", [fileBase, draft.id]);
+    db.run("DROP TABLE aar_import_attempts");
+
+    const outcome = importAar(db, world, id, draft.id, [set], [], ".");
+
+    expect(outcome.diagnosticId).toMatch(/^aar_/);
+    expect(db.get("SELECT status FROM missions WHERE id=?", [draft.id])?.status).toBe("resolved");
+    expect(getCampaign(db, id).turn).toBe(1);
   });
 });

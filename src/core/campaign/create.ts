@@ -6,6 +6,10 @@ import { defaultUnitSystemForService, type UnitSystem } from "../util/units.js";
 import type { SquadronDef } from "../data/types.js";
 import { hasEarnedAceStatus, seededFlightPosition } from "./career.js";
 import { allocationCounts } from "./equipment.js";
+import { initializeIntelBaseline } from "./intel.js";
+import { eligiblePlayerCareerAircraft } from "../mission/eligibility.js";
+import { synchronizeSquadronConversions } from "./viability.js";
+import { addDays } from "../util/dates.js";
 
 export interface CreateCampaignInput {
   name: string;
@@ -28,6 +32,7 @@ export interface CampaignPrefs {
   airfieldDensity: number; // 0..1 static aircraft and support detail
   airStart: boolean;
   daysPerTurn: number;
+  aiReconSuccessChance: number; // 0..1 before daily conditions and capability
   autoResave: boolean;
 }
 
@@ -40,14 +45,58 @@ export const DEFAULT_PREFS: CampaignPrefs = {
   airfieldDensity: 0.75,
   airStart: true,
   daysPerTurn: 1,
+  aiReconSuccessChance: 0.65,
   autoResave: true
 };
 
-export function defaultCampaignPrefs(service: string): CampaignPrefs {
+export function normalizeCampaignPrefs(
+  value: unknown,
+  defaults: CampaignPrefs = DEFAULT_PREFS
+): CampaignPrefs {
+  const input = value && typeof value === "object"
+    ? value as Record<string, unknown>
+    : {};
+  const boundedNumber = (
+    key: keyof CampaignPrefs,
+    min: number,
+    max: number,
+    integer = false
+  ): number => {
+    const candidate = input[key];
+    if (typeof candidate !== "number" || !Number.isFinite(candidate)) {
+      return defaults[key] as number;
+    }
+    const bounded = Math.max(min, Math.min(max, candidate));
+    return integer ? Math.round(bounded) : bounded;
+  };
   return {
+    unitSystem: input.unitSystem === "metric" || input.unitSystem === "imperial"
+      ? input.unitSystem
+      : defaults.unitSystem,
+    lengthPreset:
+      input.lengthPreset === "short" ||
+      input.lengthPreset === "medium" ||
+      input.lengthPreset === "realistic"
+        ? input.lengthPreset
+        : defaults.lengthPreset,
+    enemyDensity: boundedNumber("enemyDensity", 0, 1),
+    aaaDensity: boundedNumber("aaaDensity", 0, 1),
+    enemySkill: boundedNumber("enemySkill", 0, 1),
+    airfieldDensity: boundedNumber("airfieldDensity", 0, 1),
+    airStart: typeof input.airStart === "boolean" ? input.airStart : defaults.airStart,
+    daysPerTurn: boundedNumber("daysPerTurn", 1, 7, true),
+    aiReconSuccessChance: boundedNumber("aiReconSuccessChance", 0, 1),
+    autoResave: typeof input.autoResave === "boolean"
+      ? input.autoResave
+      : defaults.autoResave
+  };
+}
+
+export function defaultCampaignPrefs(service: string): CampaignPrefs {
+  return normalizeCampaignPrefs({}, {
     ...DEFAULT_PREFS,
     unitSystem: defaultUnitSystemForService(service)
-  };
+  });
 }
 
 const MARKS_ALLIED = "0123456789".split("");
@@ -160,6 +209,12 @@ export function createCampaign(db: Db, world: World, input: CreateCampaignInput)
   const id = newId("cmp");
   const rng = new Rng(hashSeed(seed, "create"));
   const playerSq = world.squadron(input.squadronId);
+  if (!playerSq.playerSelectable) {
+    throw new Error(`${playerSq.name} is an AI-only operational unit and cannot host a player career.`);
+  }
+  if (!eligiblePlayerCareerAircraft(world, playerSq, input.startDate, undefined, false).length) {
+    throw new Error(`${playerSq.name} has no flyable aircraft available for a player career on ${input.startDate}.`);
+  }
   const prefs = defaultCampaignPrefs(playerSq.service);
   const usedNames = new Set<string>([input.playerName]);
   const reservedHistoricalNames = new Set(
@@ -191,9 +246,21 @@ export function createCampaign(db: Db, world: World, input: CreateCampaignInput)
         JSON.stringify(prefs), new Date().toISOString()]
     );
 
-    for (const sq of world.squadronsOnMap(input.mapId)) {
+    for (const sq of world.squadronsOnMap(input.mapId).filter((squadron) =>
+      squadron.playerSelectable
+    )) {
       seedSquadron(db, world, id, sq, input.startDate, rng.fork(sq.id), usedNames, reservedHistoricalNames);
     }
+    synchronizeSquadronConversions(
+      db,
+      world,
+      id,
+      input.mapId,
+      addDays(input.startDate, -1),
+      input.startDate,
+      0
+    );
+    initializeIntelBaseline(db, world, id, playerSq.side, playerSq.id, input.startDate, seed);
 
     // Player pilot: lowest rank, joins the chosen squadron today.
     const ranks = world.ranksFor(playerSq.service).ranks;
@@ -236,8 +303,28 @@ export function createCampaign(db: Db, world: World, input: CreateCampaignInput)
 /** Add another player persona (coop / competitive careers). Creates a fresh pilot in the given squadron. */
 export function addPersona(db: Db, world: World, campaignId: string, userLabel: string, pilotName: string, squadronId: string): string {
   const sq = world.squadron(squadronId);
-  const camp = db.get("SELECT current_date, seed FROM campaigns WHERE id=?", [campaignId]);
+  const camp = db.get("SELECT current_date, map_id FROM campaigns WHERE id=?", [campaignId]);
   if (!camp) throw new Error("Campaign not found");
+  if (!sq.playerSelectable) {
+    throw new Error(`${sq.name} is an AI-only operational unit and cannot host a player persona.`);
+  }
+  const primary = db.get(
+    `SELECT pl.squadron_id
+     FROM personas p JOIN pilots pl ON pl.id=p.pilot_id
+     WHERE p.campaign_id=? AND p.is_primary=1`,
+    [campaignId]
+  );
+  if (!primary) throw new Error("No primary pilot is assigned to this career.");
+  const primarySide = world.squadron(String(primary.squadron_id)).side;
+  if (sq.side !== primarySide) {
+    throw new Error(`${sq.name} belongs to the enemy side and cannot host a player persona.`);
+  }
+  if (sq.mapId !== String(camp.map_id)) {
+    throw new Error(`${sq.name} is not assigned to this campaign map.`);
+  }
+  if (!eligiblePlayerCareerAircraft(world, sq, String(camp.current_date), undefined, false).length) {
+    throw new Error(`${sq.name} has no flyable aircraft available for a player persona on ${camp.current_date}.`);
+  }
   const ranks = world.ranksFor(sq.service).ranks;
   const pilotId = newId("plt");
   db.transaction(() => {

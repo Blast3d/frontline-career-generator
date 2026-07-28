@@ -27,6 +27,19 @@ export function homeAirfieldRaidChance(enemyDensity: number): number {
   return 0.05 + clamp01(enemyDensity) * 0.1;
 }
 
+/** Operational scores already move logistics momentum. A confident enemy with a
+ * high air-activity setting is correspondingly more likely to probe friendly fields. */
+export function enemyFighterProbeChance(
+  enemyDensity: number,
+  enemyOperationalMomentum: number
+): number {
+  const momentumAggression = clamp01(
+    (Math.max(-1, Math.min(1, enemyOperationalMomentum)) + 1) / 2
+  );
+  const aggression = clamp01(enemyDensity) * 0.5 + momentumAggression * 0.5;
+  return 0.05 + aggression * 0.2;
+}
+
 export interface FighterPatrolPackage {
   groups: number;
   aircraftPerGroup: 2 | 4 | 6 | 8;
@@ -133,6 +146,7 @@ export interface MissionPreferencePreview {
   objectiveResponseMax: number;
   ambientEnemyPatrolChance: number;
   homeAirfieldRaidChance: number;
+  enemyFighterProbeChance: number;
   friendlyPatrolCount: number;
   fighterAircraftPerGroup: number;
   maximumBomberFormation: number;
@@ -152,6 +166,7 @@ export function missionPreferencePreview(prefs: CampaignPrefs): MissionPreferenc
     objectiveResponseMax: objectiveResponseChance(prefs.enemyDensity, 20),
     ambientEnemyPatrolChance: ambientEnemyPatrolChance(prefs.enemyDensity),
     homeAirfieldRaidChance: homeAirfieldRaidChance(prefs.enemyDensity),
+    enemyFighterProbeChance: enemyFighterProbeChance(prefs.enemyDensity, 0),
     friendlyPatrolCount: patrolPackage.groups,
     fighterAircraftPerGroup: patrolPackage.aircraftPerGroup,
     maximumBomberFormation: bomberFormationSize(prefs.enemyDensity),

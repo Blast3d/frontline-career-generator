@@ -164,7 +164,8 @@ describe("ambient war layer", () => {
             world.ds.vehicles.find((vehicle) => vehicle.id === object.vehicleTypeId)!.kind === "armor"
           )
           .every((object) =>
-            object.vehicleTypeId === (object.side === "allied" ? "us_m4a3" : "ger_pziv_h")
+            (object.side === "allied" ? ["us_sherman", "us_m4a3"] : ["pziii_l", "ger_pziv_h"])
+              .includes(object.vehicleTypeId)
           )).toBe(true);
       }
       expect(members.map((object) => object.movement?.formationPosition)).toEqual(
@@ -220,6 +221,8 @@ describe("ambient war layer", () => {
     let raidCount = 0;
     let raidDraft: MissionDraft | null = null;
     let combinedPatrolDraft: MissionDraft | null = null;
+    let probeCount = 0;
+    let probeDraft: MissionDraft | null = null;
 
     for (let reroll = 0; reroll < 200; reroll++) {
       const draft = generateMission(db, world, id, {
@@ -230,6 +233,10 @@ describe("ambient war layer", () => {
       if (ambient.some((flight) => flight.purpose === "enemy_bombing_raid")) {
         raidCount++;
         raidDraft ??= draft;
+      }
+      if (ambient.some((flight) => flight.purpose === "enemy_fighter_probe")) {
+        probeCount++;
+        probeDraft ??= draft;
       }
       if (
         ambient.some((flight) => flight.purpose === "friendly_patrol") &&
@@ -243,12 +250,92 @@ describe("ambient war layer", () => {
 
     expect(raidCount).toBeGreaterThanOrEqual(10);
     expect(raidCount).toBeLessThanOrEqual(30);
+    expect(probeCount).toBeGreaterThanOrEqual(15);
+    expect(probeCount).toBeLessThanOrEqual(45);
+    expect(probeDraft).not.toBeNull();
+    const probe = probeDraft!.plan.ambientFlights!.find(
+      (flight) => flight.purpose === "enemy_fighter_probe"
+    )!;
+    const probeField = world.airfield(probe.probeTargetAirfieldId!);
+    expect(probe.side).not.toBe(world.squadron(probeDraft!.plan.squadronId).side);
+    expect(probe.count).toBeGreaterThanOrEqual(2);
+    expect(probe.count).toBeLessThanOrEqual(4);
+    expect(Math.hypot(
+      probe.attack.x - probeField.x,
+      probe.attack.z - probeField.z
+    )).toBeLessThanOrEqual(5000);
+    expect(probe.route[0].altM).toBeGreaterThanOrEqual(650);
+    expect(probeDraft!.briefing).toContain("enemy fighters are probing friendly airspace");
+    const probeBuilt = buildMissionFile(
+      world,
+      probeDraft!.plan,
+      "rheinland",
+      "Enemy Fighter Probe Test",
+      probeDraft!.briefing
+    );
+    expect(probeBuilt.missionText).toContain('Name = "Enemy fighter probe');
+    expect(probeBuilt.lcStrings.some((label) =>
+      label.startsWith("ENEMY FIGHTER PROBE")
+    )).toBe(true);
     expect(combinedPatrolDraft).not.toBeNull();
     expect(combinedPatrolDraft!.plan.ambientFlights?.filter(
       (flight) => flight.purpose === "friendly_patrol"
     )).toHaveLength(3);
     expect(combinedPatrolDraft!.briefing).toContain("friendly fighters");
     expect(combinedPatrolDraft!.briefing).toContain("enemy fighters in");
+    const airStartPatrols = combinedPatrolDraft!.plan.ambientFlights!.filter(
+      (flight) =>
+        !flight.groundStart &&
+        (flight.purpose === "friendly_patrol" || flight.purpose === "enemy_fighter_sortie")
+    );
+    expect(airStartPatrols.every((flight) => flight.route[0].altM >= 650)).toBe(true);
+    for (const flight of airStartPatrols) {
+      const distanceToPatrolM = flight.route
+        .slice(0, flight.attack.routeIndex + 1)
+        .reduce((total, waypoint, index, route) => {
+          if (index === 0) return total;
+          return total + Math.hypot(
+            waypoint.x - route[index - 1].x,
+            waypoint.z - route[index - 1].z
+          );
+        }, 0);
+      expect(distanceToPatrolM / (flight.route[0].speedKph / 3.6)).toBeLessThan(10 * 60);
+    }
+    const front = combinedPatrolDraft!.plan.frontLine!;
+    const frontPatrols = combinedPatrolDraft!.plan.ambientFlights!.filter((flight) =>
+      flight.purpose === "friendly_patrol" ||
+      flight.purpose === "enemy_fighter_sortie" ||
+      flight.purpose === "enemy_scramble"
+    );
+    for (const flight of frontPatrols) {
+      const ingress = flight.route[flight.attack.routeIndex - 1];
+      const egress = flight.route[flight.attack.routeIndex + 1];
+      const nearestFront = distToPolyline(flight.attack, front);
+      const frontA = front[nearestFront.seg];
+      const frontB = front[nearestFront.seg + 1];
+      const patrolDx = egress.x - ingress.x;
+      const patrolDz = egress.z - ingress.z;
+      const patrolLength = Math.hypot(patrolDx, patrolDz);
+      const frontDx = frontB.x - frontA.x;
+      const frontDz = frontB.z - frontA.z;
+      const frontLength = Math.hypot(frontDx, frontDz);
+      const alignment = Math.abs(
+        (patrolDx * frontDx + patrolDz * frontDz) / (patrolLength * frontLength)
+      );
+      expect(alignment).toBeGreaterThan(0.95);
+      expect(dist(flight.attack, egress)).toBeGreaterThan(flight.attack.radiusM);
+    }
+    const patrolBuilt = buildMissionFile(
+      world,
+      combinedPatrolDraft!.plan,
+      "rheinland",
+      "Patrol Egress Test",
+      combinedPatrolDraft!.briefing
+    );
+    expect(patrolBuilt.missionText).toContain('Name = "Patrol time limit";');
+    expect(patrolBuilt.missionText).toContain('Name = "Patrol break orbit and egress";');
+    expect(patrolBuilt.missionText).toContain('Name = "Deactivate completed patrol area";');
+    expect(patrolBuilt.missionText).toContain('Name = "Patrol command complete";');
     const scramble = combinedPatrolDraft!.plan.ambientFlights?.find(
       (flight) => flight.purpose === "enemy_scramble"
     )!;
@@ -256,6 +343,22 @@ describe("ambient war layer", () => {
     expect(scramble.groundStart).toBeDefined();
     expect(scramble.count).toBe(2);
     expect(scramble.route[0].altM).toBe(world.airfield(scramble.groundStart!.airfieldId).y);
+
+    const lowCloudDraft = Array.from({ length: 120 }, (_, reroll) =>
+      generateMission(db, world, id, { forceTemplateId: "t_patrol", reroll: reroll + 300 })
+    ).find((candidate) =>
+      candidate.plan.weather.ceilingM <= 900 &&
+      candidate.plan.ambientFlights?.some((flight) => !flight.groundStart)
+    );
+    expect(lowCloudDraft).toBeDefined();
+    const cloudTopM =
+      lowCloudDraft!.plan.weather.ceilingM +
+      lowCloudDraft!.plan.weather.entry.cloudHeight;
+    const lowCloudAltitudes = lowCloudDraft!.plan.ambientFlights!
+      .filter((flight) => !flight.groundStart)
+      .map((flight) => flight.route[0].altM);
+    expect(lowCloudAltitudes.every((altitude) => altitude >= cloudTopM + 250)).toBe(true);
+    expect(new Set(lowCloudAltitudes).size).toBeGreaterThan(1);
 
     const raid = raidDraft!.plan.ambientFlights!.find((flight) => flight.purpose === "enemy_bombing_raid")!;
     const escort = raidDraft!.plan.ambientFlights!.find(
@@ -270,8 +373,12 @@ describe("ambient war layer", () => {
     expect(raid.typeId).toBe("ju88a4");
     expect(["bombs", "mixed"]).toContain(payload.kind);
     expect(raid.attack.mode).toBe("ground");
-    expect(raid.attack.routeIndex).toBe(1);
-    expect(raid.route).toHaveLength(5);
+    expect(raid.attack.routeIndex).toBe(2);
+    expect(raid.route).toHaveLength(8);
+    expect(dist(raid.route[raid.attack.routeIndex - 1], raid.attack)).toBeGreaterThanOrEqual(8000);
+    expect(dist(raid.route[raid.attack.routeIndex - 1], raid.attack)).toBeLessThanOrEqual(12_000);
+    expect(dist(raid.route[raid.attack.routeIndex], raid.attack)).toBeCloseTo(4000, 5);
+    expect(dist(raid.route[raid.attack.routeIndex + 1], raid.attack)).toBeGreaterThan(7000);
     expect(raid.count).toBe(6);
     expect(raid.attack.x).toBe(homeField.x);
     expect(raid.attack.z).toBe(homeField.z);
@@ -280,7 +387,21 @@ describe("ambient war layer", () => {
     expect(escort.startDelaySec).toBe(raid.startDelaySec);
     expect(escort.coverDurationSec).toBeGreaterThan(raid.attack.durationSec);
     expect(escort.coverUntilRouteIndex).toBe(3);
-    expect(escort.route).toHaveLength(raid.route.length);
+    expect(escort.route).toHaveLength(6);
+    expect(raid.recovery).toMatchObject({
+      airfieldId: world.squadronAirfield(world.squadron(raid.squadronId), raidDraft!.plan.date).id,
+      guardRouteIndex: 3,
+      approachRouteIndex: 6,
+      landingRouteIndex: 7,
+      guardRadiusM: 10_000
+    });
+    expect(escort.recovery).toMatchObject({
+      airfieldId: world.squadronAirfield(world.squadron(escort.squadronId), raidDraft!.plan.date).id,
+      guardRouteIndex: 3,
+      approachRouteIndex: 4,
+      landingRouteIndex: 5,
+      guardRadiusM: 10_000
+    });
     expect(escort.count).toBe(2);
     expect(escortPayload.kind).toBe("guns");
 
@@ -327,9 +448,68 @@ describe("ambient war layer", () => {
     expect(built.lcStrings.some(
       (label) => label.startsWith(`REPORTED ENEMY BOMBER ROUTE | ${raid.count} BOMBERS / ${escort.count} ESCORTS`)
     )).toBe(true);
-    expect(text).toContain("AttackGround = 1;");
+    expect(text).toContain("AttackGround = 0;");
     expect(text).toContain("MCU_Delete");
+    const landingBlocks = text.match(/^MCU_CMD_Land\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [];
+    const homeGuardBlocks = (text.match(/^MCU_CheckZone\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [])
+      .filter((block) => block.includes("stop attacking near home"));
+    const recoveryForceCompleteBlocks = (
+      text.match(/^MCU_CMD_ForceComplete\r?\n\{[\s\S]*?^\}\r?$/gm) ?? []
+    ).filter((block) => block.includes("force recovery near home"));
+    expect(homeGuardBlocks).toHaveLength(ambientFlights.length);
+    expect(recoveryForceCompleteBlocks).toHaveLength(ambientFlights.length);
+    expect(landingBlocks.length).toBeGreaterThanOrEqual(ambientFlights.length);
+    expect(homeGuardBlocks.every((block) => block.includes("Zone = 10000;"))).toBe(true);
+    const human = raidDraft!.plan.crew.find((slot) => slot.isPlayerSeat)!;
+    const humanPlane = planeBlocks.find((block) =>
+      block.includes(`Name = "${human.pilotName} ${human.marking}";`)
+    )!;
+    const humanEntity = Number(humanPlane.match(/LinkTrId = (\d+);/)?.[1]);
+    expect(landingBlocks.every((block) =>
+      !new RegExp(`Objects = \\[[^\\]]*\\b${humanEntity}\\b`).test(block)
+    )).toBe(true);
     expect(raidDraft!.briefing).toContain(`enemy bombers with ${escort.count} fighter escorts inbound to Y-29 Asch`);
+
+    const friendlyBombingDraft = Array.from({ length: 80 }, (_, reroll) =>
+      generateMission(db, world, id, {
+        forceTemplateId: "t_ground_attack",
+        reroll: reroll + 500
+      })
+    ).find((candidate) =>
+      candidate.plan.ambientFlights?.some(
+        (flight) => flight.purpose === "friendly_bombing_raid"
+      )
+    );
+    expect(friendlyBombingDraft).toBeDefined();
+    const friendlyBombing = friendlyBombingDraft!.plan.ambientFlights!.find(
+      (flight) => flight.purpose === "friendly_bombing_raid"
+    )!;
+    const friendlyBombingText = previewMissionText(world, friendlyBombingDraft!, "rheinland");
+    const friendlyBombingNumber =
+      friendlyBombingDraft!.plan.ambientFlights!.indexOf(friendlyBombing) + 1;
+    const friendlyBomberLeader = (
+      friendlyBombingText.match(/^Plane\r?\n\{[\s\S]*?^\}\r?$/gm) ?? []
+    ).find((block) =>
+      block.includes(`Name = "Friendly bombing raid ${friendlyBombingNumber}-1";`)
+    )!;
+    const friendlyBomberEntity = Number(
+      friendlyBomberLeader.match(/LinkTrId = (\d+);/)?.[1]
+    );
+    const friendlyBombArea = (
+      friendlyBombingText.match(/^MCU_CMD_AttackArea\r?\n\{[\s\S]*?^\}\r?$/gm) ?? []
+    ).find((block) =>
+      block.includes('Name = "Bomb assigned area";') &&
+      block.includes(`Objects = [${friendlyBomberEntity}];`)
+    )!;
+    const friendlyTargetEntities = (
+      friendlyBombingText.match(/^Vehicle\r?\n\{[\s\S]*?^\}\r?$/gm) ?? []
+    )
+      .filter((block) => block.includes(' target";'))
+      .map((block) => Number(block.match(/LinkTrId = (\d+);/)?.[1]));
+    expect(friendlyTargetEntities.length).toBeGreaterThan(0);
+    expect(friendlyBombArea).toContain(`Targets = [${friendlyTargetEntities.join(",")}];`);
+    expect(friendlyBombArea).toContain("AttackGround = 0;");
+    expect(friendlyBombArea).toContain("AttackGTargets = 1;");
 
     const observationText = buildMissionFile(
       world,
@@ -396,12 +576,15 @@ describe("ambient war layer", () => {
     const text = previewMissionText(world, proximityDraft!, "rheinland");
     const takeoffBlocks = text.match(/^MCU_CMD_TakeOff\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [];
     const checkZoneBlocks = text.match(/^MCU_CheckZone\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [];
+    const proximityCheckZone = checkZoneBlocks.find((block) =>
+      block.includes("proximity alert")
+    )!;
     const scramblePlaneBlocks = (text.match(/^Plane\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [])
       .filter((block) => block.includes('Name = "Airfield alert scramble'));
 
     expect(takeoffBlocks).toHaveLength(2);
     expect(checkZoneBlocks.length).toBeGreaterThanOrEqual(1);
-    expect(checkZoneBlocks[0]).toContain("PlaneCoalitions = [1];");
+    expect(proximityCheckZone).toContain("PlaneCoalitions = [1];");
     expect(text).toContain("OnMessages");
     expect(text).toContain("Type = 6;");
     expect(scramblePlaneBlocks).toHaveLength(16);
@@ -436,7 +619,8 @@ describe("ambient war layer", () => {
     const homePopulation = populations.find((field) => field.airfieldId === "af_y29_asch")!;
 
     expect(friendlyFields.every((field) => field.parking)).toBe(true);
-    expect(friendlyPopulations).toHaveLength(friendlyFields.length);
+    expect(friendlyPopulations.length).toBeLessThan(friendlyFields.length);
+    expect(friendlyPopulations.length).toBeGreaterThan(0);
     expect(friendlyPopulations.every((field) => field.parkingSlots.length > 0)).toBe(true);
     expect(defenses).toHaveLength(
       populations.reduce((sum, field) => sum + field.approachAaaPairs * 2, 0)
@@ -487,6 +671,10 @@ describe("ambient war layer", () => {
     expect(text).toContain('Name = "Y-29 Asch fuel stores";');
     expect(text).toContain('Name = "Y-29 Asch ammunition stores";');
     expect(text).toContain('Name = "Y-29 Asch operations dugouts";');
+    expect(homePopulation.support.filter((item) => item.label.startsWith("defensive ")))
+      .toHaveLength(4);
+    expect(text).toContain('Name = "Y-29 Asch defensive dugouts north";');
+    expect(text).toContain('Name = "Y-29 Asch defensive revetments east";');
     expect(text).toContain('Name = "Y-29 Asch staff vehicle";');
     expect(text).toContain('Name = "Y-29 Asch windsock";');
     expect(text).toContain('Model = "graphics\\flag\\windsock.mgm";');
@@ -499,8 +687,54 @@ describe("ambient war layer", () => {
     expect(text.match(/RearmFriendlies = 1;/g)).toHaveLength(1);
     expect(text.match(/RefuelFriendlies = 1;/g)).toHaveLength(1);
     expect(text).toContain("MaintenanceRadius = 300;");
+    const serviceVehicle = (text.match(/^Vehicle\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [])
+      .find((block) => block.includes('Name = "Y-29 Asch repair rearm refuel service";'))!;
+    const serviceVehicleId = Number(serviceVehicle.match(/Index = (\d+);/)?.[1]);
+    const serviceEntityId = Number(serviceVehicle.match(/LinkTrId = (\d+);/)?.[1]);
+    const serviceX = Number(serviceVehicle.match(/XPos = ([-\d.]+);/)?.[1]);
+    const serviceZ = Number(serviceVehicle.match(/ZPos = ([-\d.]+);/)?.[1]);
+    expect(serviceVehicle).toContain('Script = "LuaScripts\\WorldObjects\\Vehicles\\GMC-CCKW.txt";');
+    expect(serviceVehicle).toContain('Model = "graphics\\vehicles\\GMC-CCKW\\GMC-CCKW.mgm";');
+    expect(serviceVehicle).toContain("Country = 103;");
+    expect(serviceVehicle).toContain("RepairTime = 1;");
+    expect(serviceVehicle).toContain("RearmTime = 1;");
+    expect(serviceVehicle).toContain("RefuelTime = 1;");
+    const homeField = world.airfield(draft.plan.homeField.id);
+    expect(Math.hypot(serviceX - homeField.x, serviceZ - homeField.z)).toBeLessThan(300);
+    const serviceClearance = airfieldMovementClearance(homeField, {
+      x: serviceX,
+      z: serviceZ
+    });
+    expect(serviceClearance.runwayM).toBeGreaterThanOrEqual(RUNWAY_SCENERY_CLEARANCE_M);
+    expect(serviceClearance.taxiM).toBeGreaterThanOrEqual(TAXI_SCENERY_CLEARANCE_M);
+
+    const serviceEntity = (text.match(/^MCU_TR_Entity\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [])
+      .find((block) => block.includes(`Index = ${serviceEntityId};`))!;
+    expect(serviceEntity).toContain("Enabled = 1;");
+    expect(serviceEntity).toContain(`MisObjID = ${serviceVehicleId};`);
+    expect(serviceEntity).toContain(`XPos = ${serviceX.toFixed(3)};`);
+    expect(serviceEntity).toContain(`ZPos = ${serviceZ.toFixed(3)};`);
+
+    const serviceLabelId = built.lcStrings.indexOf(
+      "FIELD SERVICE | REPAIR / REHEAL / REARM / REFUEL"
+    );
+    const serviceIcon = (text.match(/^MCU_Icon\r?\n\{[\s\S]*?^\}\r?$/gm) ?? [])
+      .find((block) => block.includes(`LCName = ${serviceLabelId};`))!;
+    expect(serviceIcon).toContain("Enabled = 1;");
+    expect(serviceIcon).toContain("IconId = 901;");
+    expect(serviceIcon).toContain("RColor = 40;");
+    expect(serviceIcon).toContain("GColor = 255;");
+    expect(serviceIcon).toContain("BColor = 40;");
+    expect(serviceIcon).toContain("Coalitions = [1];");
+    expect(serviceIcon).toContain(`XPos = ${serviceX.toFixed(3)};`);
+    expect(serviceIcon).toContain(`ZPos = ${serviceZ.toFixed(3)};`);
     expect(text).toContain('Name = "Y-29 Asch air defense";');
-    expect(text).toContain('Name = "B-78 Eindhoven air defense";');
+    const omittedFriendlyField = friendlyFields.find((field) =>
+      !populations.some((population) => population.airfieldId === field.id)
+    )!;
+    expect(omittedFriendlyField).toBeDefined();
+    expect(text).not.toContain(`Name = "${omittedFriendlyField.name} air defense";`);
+    expect(text).not.toContain(`Name = "${omittedFriendlyField.name} staff vehicle";`);
     expect(text).toContain('Script = "LuaScripts\\WorldObjects\\Vehicles\\BoforsL60.txt";');
     expect(text).toContain('Model = "graphics\\Artillery\\BoforsL60\\BoforsL60.mgm";');
     expect(text).toContain(
@@ -533,6 +767,12 @@ describe("ambient war layer", () => {
       return clearance.runwayM >= RUNWAY_SCENERY_CLEARANCE_M &&
         clearance.taxiM >= TAXI_SCENERY_CLEARANCE_M;
     })).toBe(true);
+    const aschParking = asch.parking!;
+    const aschDefenses = defenses.filter((object) => object.defenseId === asch.id);
+    expect(aschDefenses).toHaveLength(6);
+    expect(aschDefenses.every((object) =>
+      Math.hypot(object.x - aschParking.x, object.z - aschParking.z) <= 450
+    )).toBe(true);
     expect(homePopulation.parkingSlots.filter((slot) => slot.occupiedByTypeId)).toHaveLength(
       homePopulation.staticAircraft.length
     );

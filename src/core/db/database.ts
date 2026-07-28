@@ -25,6 +25,8 @@ async function ensureSqlJs(): Promise<SqlJsStatic> {
 export type Row = Record<string, unknown>;
 
 export class Db {
+  private transactionDepth = 0;
+
   private constructor(private db: SqlJsDb, public readonly filePath: string | null) {}
 
   static async open(filePath: string | null): Promise<Db> {
@@ -85,14 +87,24 @@ export class Db {
   }
 
   transaction<T>(fn: () => T): T {
-    this.db.run("BEGIN");
+    const depth = this.transactionDepth;
+    const savepoint = `fcg_nested_${depth}`;
+    this.db.run(depth === 0 ? "BEGIN" : `SAVEPOINT ${savepoint}`);
+    this.transactionDepth++;
     try {
       const out = fn();
-      this.db.run("COMMIT");
+      this.db.run(depth === 0 ? "COMMIT" : `RELEASE SAVEPOINT ${savepoint}`);
       return out;
     } catch (e) {
-      this.db.run("ROLLBACK");
+      if (depth === 0) {
+        this.db.run("ROLLBACK");
+      } else {
+        this.db.run(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+        this.db.run(`RELEASE SAVEPOINT ${savepoint}`);
+      }
       throw e;
+    } finally {
+      this.transactionDepth = depth;
     }
   }
 

@@ -332,5 +332,132 @@ CREATE TABLE discipline_records (
 CREATE INDEX idx_discipline_pilot
 ON discipline_records (campaign_id, pilot_id, strike_number);
 `
+  },
+  {
+    version: 8,
+    sql: `
+CREATE TABLE intel_subjects (
+  campaign_id TEXT NOT NULL,
+  observer_side TEXT NOT NULL,
+  subject_type TEXT NOT NULL,
+  subject_id TEXT NOT NULL,
+  identity_known INTEGER NOT NULL DEFAULT 0,
+  known_fields_json TEXT NOT NULL DEFAULT '{}',
+  confidence REAL NOT NULL DEFAULT 0,
+  source TEXT NOT NULL DEFAULT 'unknown',
+  discovered_date TEXT,
+  last_observed_date TEXT,
+  PRIMARY KEY (campaign_id, observer_side, subject_type, subject_id)
+);
+
+CREATE INDEX idx_intel_subjects_observer
+ON intel_subjects (campaign_id, observer_side, subject_type, identity_known);
+
+CREATE TABLE intel_recon_sorties (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL,
+  observer_side TEXT NOT NULL,
+  date TEXT NOT NULL,
+  recon_squadron_id TEXT,
+  mission_id TEXT,
+  target_type TEXT,
+  target_id TEXT,
+  success_chance REAL NOT NULL DEFAULT 0,
+  successful INTEGER NOT NULL DEFAULT 0,
+  returned INTEGER NOT NULL DEFAULT 0,
+  details_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX idx_intel_recon_sorties_campaign
+ON intel_recon_sorties (campaign_id, observer_side, date);
+`
+  },
+  {
+    version: 9,
+    sql: `
+CREATE TABLE aar_import_attempts (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL,
+  mission_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  failed_phase TEXT,
+  started_at TEXT NOT NULL,
+  completed_at TEXT NOT NULL,
+  duration_ms INTEGER NOT NULL,
+  log_sets_json TEXT NOT NULL DEFAULT '[]',
+  phases_json TEXT NOT NULL DEFAULT '[]',
+  error_json TEXT
+);
+
+CREATE INDEX idx_aar_import_attempts_mission
+ON aar_import_attempts (campaign_id, mission_id, started_at);
+`
+  },
+  {
+    version: 10,
+    sql: `
+CREATE TABLE squadron_conversions (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL,
+  squadron_id TEXT NOT NULL,
+  effective_date TEXT NOT NULL,
+  expected_end_date TEXT NOT NULL,
+  completed_date TEXT,
+  from_types_json TEXT NOT NULL DEFAULT '[]',
+  to_types_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'active',
+  UNIQUE (campaign_id, squadron_id, effective_date)
+);
+
+CREATE INDEX idx_squadron_conversions_state
+ON squadron_conversions (campaign_id, squadron_id, status, effective_date);
+
+CREATE TABLE pilot_history (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL,
+  pilot_id TEXT NOT NULL,
+  squadron_id TEXT NOT NULL,
+  mission_id TEXT,
+  date TEXT NOT NULL,
+  turn INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  source TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  details_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX idx_pilot_history_pilot
+ON pilot_history (campaign_id, pilot_id, date, created_at, id);
+
+CREATE INDEX idx_pilot_history_mission
+ON pilot_history (campaign_id, mission_id, pilot_id);
+
+-- No pilot history backfill is possible or required here: pilots.history_json
+-- was created with an empty-array default and no application code ever defined
+-- or wrote a legacy record format into that column.
+`
+  },
+  {
+    version: 11,
+    sql: `
+CREATE TABLE intel_exploitation_uses (
+  campaign_id TEXT NOT NULL,
+  observer_side TEXT NOT NULL,
+  subject_type TEXT NOT NULL,
+  subject_id TEXT NOT NULL,
+  observed_date TEXT NOT NULL,
+  mission_id TEXT NOT NULL,
+  consumed_at TEXT NOT NULL,
+  PRIMARY KEY (
+    campaign_id, observer_side, subject_type, subject_id, observed_date
+  ),
+  UNIQUE (campaign_id, mission_id)
+);
+
+CREATE INDEX idx_intel_exploitation_mission
+ON intel_exploitation_uses (campaign_id, mission_id);
+`
   }
 ];

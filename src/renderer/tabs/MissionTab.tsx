@@ -154,9 +154,9 @@ export function MissionTab() {
               <div className="kv">
                 <span className="k">Unit</span><span>{board.squadron.name}</span>
                 <span className="k">Field</span><span>{board.airfieldName}</span>
-                <span className="k">Aircraft</span><span className="mono">{board.ready} serviceable · {board.damaged + board.repair} in the shop · {board.destroyed} lost</span>
-                <span className="k">Pilots</span><span className="mono">{board.activePilots} fit to fly</span>
-                <span className="k">Morale</span><span><Bar v={board.morale} warnBelow={0.5} badBelow={0.3} /> {pct(board.morale)}</span>
+                <span className="k">Aircraft</span><span className="mono">{board.ready ?? "?"} serviceable · {(board.damaged ?? 0) + (board.repair ?? 0)} in the shop · {board.destroyed ?? "?"} lost</span>
+                <span className="k">Pilots</span><span className="mono">{board.activePilots ?? "?"} fit to fly</span>
+                <span className="k">Morale</span><span>{board.morale === null ? "?" : <><Bar v={board.morale} warnBelow={0.5} badBelow={0.3} /> {pct(board.morale)}</>}</span>
               </div>
             ) : <span className="dim">No squadron.</span>}
             <div className="btnrow" style={{ marginTop: 12 }}>
@@ -199,9 +199,9 @@ export function MissionTab() {
                       {homePopulation.staticAircraft.length} parked aircraft · {homePopulation.support.length} support objects · {homePopulation.approachAaaPairs * 2} approach guns
                     </span>
                     <span className="k">Enemy field activity</span>
-                    <span>
-                      {enemyFieldActivity.length} populated fields · {enemyFieldActivity.reduce((sum, field) => sum + field.staticAircraft.length, 0)} parked aircraft · {enemyFieldActivity.reduce((sum, field) => sum + field.approachAaaPairs * 2, 0)} approach guns
-                    </span>
+                    <span>{enemyFieldActivity.length
+                      ? `${enemyFieldActivity.length} reported fields`
+                      : "Unconfirmed by current intelligence"}</span>
                   </>
                 )}
               </div>

@@ -1,13 +1,14 @@
 import { World } from "../data/loader.js";
 import type { Airfield, AircraftType, Side, SquadronDef } from "../data/types.js";
 import { cmpIso, parseIso } from "../util/dates.js";
-import { distToPolyline } from "../util/geo.js";
+import { dist, distToPolyline } from "../util/geo.js";
 import { hashSeed, Rng } from "../util/rng.js";
 import {
-  airfieldRunwayEnd,
   clearsAirfieldMovement,
   type GroundPoint
 } from "./airfieldGeometry.js";
+import { contentPackOwned } from "./eligibility.js";
+import { theaterProfileForMap } from "../config/theaterProfiles.js";
 
 export type ParkingSize = AircraftType["parkingSize"];
 export type AirfieldRole = "home" | "destination" | "operational" | "satellite" | "target";
@@ -100,6 +101,7 @@ export interface BuildAirfieldPopulationOptions {
   homeFieldId: string;
   landingFieldId: string;
   targetAirfieldId?: string;
+  missionTarget: GroundPoint;
   frontLine: GroundPoint[];
   missionRoute: GroundPoint[];
   airfieldDensity: number;
@@ -107,6 +109,7 @@ export interface BuildAirfieldPopulationOptions {
   campaignSeed: number;
   fallbackTypeId: string;
   fallbackService: string;
+  ownedPacks?: readonly string[];
 }
 
 interface RelativeParkingSlot {
@@ -242,6 +245,16 @@ const APRON_SLOTS: Array<{
 
 const SIZE_RANK: Record<ParkingSize, number> = { small: 0, medium: 1, large: 2 };
 const SIZE_RADIUS_M: Record<ParkingSize, number> = { small: 18, medium: 25, large: 35 };
+const COMPACT_HOME_APRON_SCALE = 0.85;
+const COMPACT_HOME_SUPPORT_SCALE = 0.72;
+const COMPACT_HOME_RADIUS_M = 900;
+export const AIRFIELD_AO_ROUTE_RADIUS_M = 30_000;
+export const AIRFIELD_AO_TARGET_RADIUS_M = 25_000;
+const SLOT_SOURCE_RANK: Record<PreparedParkingSlot["source"], number> = {
+  apron: 0,
+  taxi_dispersal: 1,
+  composition: 2
+};
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
@@ -271,7 +284,11 @@ function slotCanFit(aircraftSize: ParkingSize, slotSize: ParkingSize): boolean {
 }
 
 export class PreparedParkingManager {
-  constructor(readonly slots: PreparedParkingSlot[]) {}
+  constructor(
+    readonly slots: PreparedParkingSlot[],
+    private readonly compact = false,
+    private readonly compactCenter?: GroundPoint
+  ) {}
 
   hasSpace(size: ParkingSize): boolean {
     return this.slots.some((slot) => !slot.occupiedByTypeId && slotCanFit(size, slot.maxSize));
@@ -282,6 +299,11 @@ export class PreparedParkingManager {
       .filter((candidate) => !candidate.occupiedByTypeId && slotCanFit(size, candidate.maxSize))
       .sort((a, b) =>
         (SIZE_RANK[a.maxSize] - SIZE_RANK[size]) - (SIZE_RANK[b.maxSize] - SIZE_RANK[size]) ||
+        (this.compact ? SLOT_SOURCE_RANK[a.source] - SLOT_SOURCE_RANK[b.source] : 0) ||
+        (this.compactCenter
+          ? Math.hypot(a.x - this.compactCenter.x, a.z - this.compactCenter.z) -
+            Math.hypot(b.x - this.compactCenter.x, b.z - this.compactCenter.z)
+          : 0) ||
         a.id.localeCompare(b.id)
       )[0];
     if (!slot) return undefined;
@@ -290,7 +312,10 @@ export class PreparedParkingManager {
   }
 }
 
-export function buildPreparedParkingSlots(field: Airfield): PreparedParkingSlot[] {
+export function buildPreparedParkingSlots(
+  field: Airfield,
+  compact = false
+): PreparedParkingSlot[] {
   const slots: PreparedParkingSlot[] = [];
   const addSlot = (slot: PreparedParkingSlot): boolean => {
     if (!clearsAirfieldMovement(field, slot)) return false;
@@ -319,7 +344,13 @@ export function buildPreparedParkingSlots(field: Airfield): PreparedParkingSlot[
 
   const parking = parkingCenter(field);
   for (const [slotIndex, slot] of APRON_SLOTS.entries()) {
-    const position = offsetAt(parking, parking.heading, slot.forwardM, slot.rightM);
+    const scale = compact ? COMPACT_HOME_APRON_SCALE : 1;
+    const position = offsetAt(
+      parking,
+      parking.heading,
+      slot.forwardM * scale,
+      slot.rightM * scale
+    );
     addSlot({
       id: `${field.id}:apron:${slotIndex}`,
       ...position,
@@ -331,7 +362,7 @@ export function buildPreparedParkingSlots(field: Airfield): PreparedParkingSlot[
   }
 
   let taxiSlotIndex = 0;
-  const taxiSlotLimit = 32;
+  const taxiSlotLimit = compact ? 16 : 32;
   for (const path of field.taxiPaths ?? []) {
     for (let segmentIndex = 0; segmentIndex < path.length - 1; segmentIndex++) {
       const start = path[segmentIndex];
@@ -446,10 +477,7 @@ export function airfieldStaticBudget(
 export function approachAaaPairBudget(role: AirfieldRole, aaaDensity: number): number {
   const density = clamp01(aaaDensity);
   if (density < 0.15) return role === "home" ? 1 : 0;
-  const base = density >= 0.7 ? 3 : density >= 0.35 ? 2 : 1;
-  if (role === "satellite") return Math.min(1, base);
-  if (role === "target") return Math.min(2, base);
-  return base;
+  return density >= 0.8 ? 4 : density >= 0.45 ? 3 : density >= 0.2 ? 2 : 1;
 }
 
 export function buildApproachDefenseSites(
@@ -457,18 +485,24 @@ export function buildApproachDefenseSites(
   pairs: number,
   mapSize: { x: number; z: number }
 ): GroundPoint[] {
-  const runwayEnd = airfieldRunwayEnd(field);
-  const heading = (Math.atan2(runwayEnd.z - field.z, runwayEnd.x - field.x) * 180) / Math.PI;
+  const center = parkingCenter(field);
   const sites: GroundPoint[] = [];
   for (let pairIndex = 0; pairIndex < pairs; pairIndex++) {
-    const approachCenter = offsetAt(field, heading, -(650 + pairIndex * 1000), 0);
-    const pair = [-500, 500].map((rightM) => offsetAt(approachCenter, heading, 0, rightM));
-    if (pair.some((site) =>
-      site.x < 500 || site.x > mapSize.x - 500 ||
-      site.z < 500 || site.z > mapSize.z - 500 ||
-      !clearsAirfieldMovement(field, site, 90, 50)
-    )) continue;
-    sites.push(...pair);
+    const radiusM = 220 + pairIndex * 75;
+    const baseAngle = field.heading + pairIndex * (180 / Math.max(1, pairs));
+    const angularAdjustments = [0, 20, -20, 40, -40, 60, -60];
+    for (const adjustment of angularAdjustments) {
+      const pair = [0, 180].map((opposite) =>
+        offsetAt(center, baseAngle + adjustment + opposite, radiusM, 0)
+      );
+      if (pair.some((site) =>
+        site.x < 500 || site.x > mapSize.x - 500 ||
+        site.z < 500 || site.z > mapSize.z - 500 ||
+        !clearsAirfieldMovement(field, site)
+      )) continue;
+      sites.push(...pair);
+      break;
+    }
   }
   return sites;
 }
@@ -479,10 +513,15 @@ function findClearSupportPosition(
   forwardM: number,
   rightM: number,
   occupied: GroundPoint[],
-  minimumSpacingM: number
+  minimumSpacingM: number,
+  compact = false
 ): GroundPoint | undefined {
-  const lateralShifts = [0, 160, -160, 320, -320, 480, -480];
-  const forwardShifts = [0, -180, 180, -360, 360];
+  const lateralShifts = compact
+    ? [0, 60, -60, 120, -120, 180, -180]
+    : [0, 160, -160, 320, -320, 480, -480];
+  const forwardShifts = compact
+    ? [0, 60, -60, 120, -120, 180, -180]
+    : [0, -180, 180, -360, 360];
   for (const lateralShift of lateralShifts) {
     for (const forwardShift of forwardShifts) {
       const candidate = offsetAt(
@@ -567,17 +606,26 @@ function buildSupport(
   service: string,
   basedSquadronCount: number,
   density: number,
+  defenseDensity: number,
   fullDetail: boolean,
   timeHHMM: string,
+  airfieldAssets: {
+    primaryHangar: string;
+    secondaryHangar: string;
+    tertiaryHangar: string;
+  },
   slots: PreparedParkingSlot[]
 ): AirfieldSupportPlan[] {
   const parking = parkingCenter(field);
-  const occupied: GroundPoint[] = slots.map((slot) => ({ x: slot.x, z: slot.z }));
+  const compact = role === "home";
+  const occupied: GroundPoint[] = slots
+    .filter((slot) => !compact || slot.occupiedByTypeId)
+    .map((slot) => ({ x: slot.x, z: slot.z }));
   const support: AirfieldSupportPlan[] = [];
   const assets = serviceAssets(service);
-  const fallbackHangar = field.mapId === "stalingrad" ? "arf_hangars_3" : "arf_eu_lufthangar";
-  const secondaryHangar = field.mapId === "stalingrad" ? "arf_hangars_3" : "arf_hangarbox";
-  const tertiaryHangar = field.mapId === "stalingrad" ? "arf_hangars_3" : "arf_hangararc";
+  const fallbackHangar = airfieldAssets.primaryHangar;
+  const secondaryHangar = airfieldAssets.secondaryHangar;
+  const tertiaryHangar = airfieldAssets.tertiaryHangar;
   const hour = Number(timeHHMM.slice(0, 2));
   const lowLight = hour < 8 || hour >= 18;
 
@@ -635,6 +683,7 @@ function buildSupport(
     asset: AirfieldSupportAsset;
     minimumSpacingM: number;
     include: boolean;
+    tightDefense?: boolean;
   }> = [
     {
       kind: "control_tower",
@@ -645,6 +694,50 @@ function buildSupport(
       asset: { type: "block", base: "arf_tower_2", durability: 10_000 },
       minimumSpacingM: 150,
       include: !support.some((item) => item.kind === "control_tower")
+    },
+    {
+      kind: "operations",
+      label: "defensive dugouts north",
+      forwardM: 250,
+      rightM: -300,
+      headingDelta: 0,
+      asset: { type: "block", base: "arf_dugouts_2", durability: 5_000 },
+      minimumSpacingM: 90,
+      include: fullDetail && defenseDensity >= 0.2,
+      tightDefense: true
+    },
+    {
+      kind: "operations",
+      label: "defensive dugouts south",
+      forwardM: -250,
+      rightM: 300,
+      headingDelta: 180,
+      asset: { type: "block", base: "arf_dugouts_2", durability: 5_000 },
+      minimumSpacingM: 90,
+      include: fullDetail && defenseDensity >= 0.2,
+      tightDefense: true
+    },
+    {
+      kind: "ammunition",
+      label: "defensive revetments east",
+      forwardM: 120,
+      rightM: 360,
+      headingDelta: 90,
+      asset: { type: "block", base: "arf_ammo_3", durability: 6_000 },
+      minimumSpacingM: 90,
+      include: fullDetail && defenseDensity >= 0.2,
+      tightDefense: true
+    },
+    {
+      kind: "ammunition",
+      label: "defensive revetments west",
+      forwardM: -120,
+      rightM: -360,
+      headingDelta: 270,
+      asset: { type: "block", base: "arf_ammo_3", durability: 6_000 },
+      minimumSpacingM: 90,
+      include: fullDetail && defenseDensity >= 0.2,
+      tightDefense: true
     },
     {
       kind: "maintenance",
@@ -882,7 +975,7 @@ function buildSupport(
     }
   ];
 
-  const generatedLimit = fullDetail
+  const generatedBaseLimit = fullDetail
     ? role === "home" || role === "destination" || role === "target"
       ? 18 + Math.round(clamp01(density) * 6)
       : role === "satellite"
@@ -891,16 +984,21 @@ function buildSupport(
     : role === "satellite"
       ? 3 + Math.round(clamp01(density) * 2)
       : 5 + Math.round(clamp01(density) * 4);
+  const generatedLimit =
+    generatedBaseLimit + (fullDetail && defenseDensity >= 0.2 ? 4 : 0);
   let generatedCount = 0;
   for (const item of generated) {
     if (!item.include || generatedCount >= generatedLimit) continue;
+    const layoutScale = compact ? COMPACT_HOME_SUPPORT_SCALE : 1;
+    const tightPlacement = compact || Boolean(item.tightDefense);
     const position = findClearSupportPosition(
       field,
       parking,
-      item.forwardM,
-      item.rightM,
+      item.forwardM * layoutScale,
+      item.rightM * layoutScale,
       occupied,
-      item.minimumSpacingM
+      item.minimumSpacingM * (tightPlacement ? 0.72 : 1),
+      tightPlacement
     );
     if (!position) continue;
     support.push({
@@ -963,14 +1061,12 @@ function roleForField(
   field: Airfield,
   homeFieldId: string,
   landingFieldId: string,
-  targetAirfieldId: string | undefined,
-  basedSquadrons: SquadronDef[],
-  routeDistanceM: number
+  targetAirfieldId: string | undefined
 ): AirfieldRole {
   if (field.id === homeFieldId) return "home";
   if (field.id === landingFieldId) return "destination";
   if (field.id === targetAirfieldId) return "target";
-  return basedSquadrons.length || routeDistanceM <= 40_000 ? "operational" : "satellite";
+  return "operational";
 }
 
 function typeAvailable(type: AircraftType, date: string): boolean {
@@ -982,38 +1078,37 @@ export function buildAirfieldPopulations(
   options: BuildAirfieldPopulationOptions
 ): AirfieldPopulationPlan[] {
   const activeSquadrons = world.squadronsOnMap(options.mapId).filter((squadron) =>
-    isActiveSquadron(squadron, options.date)
+    squadron.missionExportable && isActiveSquadron(squadron, options.date)
   );
-  const selectedFields = world.ds.airfields.filter((field) =>
-    field.mapId === options.mapId
-  );
+  const selectedFields = world.ds.airfields
+    .filter((field) => field.mapId === options.mapId)
+    .map((field) => ({
+      field,
+      routeDistanceM: options.missionRoute.length > 1
+        ? distToPolyline(field, options.missionRoute).d
+        : Number.POSITIVE_INFINITY
+    }))
+    .filter(({ field, routeDistanceM }) =>
+      field.id === options.homeFieldId ||
+      field.id === options.landingFieldId ||
+      field.id === options.targetAirfieldId ||
+      routeDistanceM <= AIRFIELD_AO_ROUTE_RADIUS_M ||
+      dist(field, options.missionTarget) <= AIRFIELD_AO_TARGET_RADIUS_M
+    );
 
-  return selectedFields.map((field) => {
+  return selectedFields.map(({ field, routeDistanceM }) => {
     const basedSquadrons = activeSquadrons.filter((squadron) =>
       world.squadronAirfield(squadron, options.date).id === field.id
     );
-    const routeDistanceM = options.missionRoute.length > 1
-      ? distToPolyline(field, options.missionRoute).d
-      : Number.POSITIVE_INFINITY;
     const role = roleForField(
       field,
       options.homeFieldId,
       options.landingFieldId,
-      options.targetAirfieldId,
-      basedSquadrons,
-      routeDistanceM
+      options.targetAirfieldId
     );
-    const fullDetail =
-      role === "home" ||
-      role === "destination" ||
-      role === "target" ||
-      routeDistanceM <= 40_000;
-    const effectiveAirfieldDensity = fullDetail
-      ? options.airfieldDensity
-      : options.airfieldDensity * 0.45;
-    const effectiveAaaDensity = fullDetail
-      ? options.aaaDensity
-      : options.aaaDensity * 0.45;
+    const fullDetail = true;
+    const effectiveAirfieldDensity = options.airfieldDensity;
+    const effectiveAaaDensity = options.aaaDensity;
     const state = fieldState(
       field,
       role,
@@ -1023,9 +1118,22 @@ export function buildAirfieldPopulations(
       options.campaignSeed
     );
     const service = basedSquadrons[0]?.service ??
-      (field.side === options.friendlySide ? options.fallbackService : field.side === "axis" ? "luftwaffe" : "vvs");
-    const slots = buildPreparedParkingSlots(field);
-    const manager = new PreparedParkingManager(slots);
+      (field.side === options.friendlySide
+        ? options.fallbackService
+        : theaterProfileForMap(world.map(field.mapId)).service[field.side]);
+    const compact = role === "home";
+    const center = parkingCenter(field);
+    const preparedSlots = buildPreparedParkingSlots(field, compact);
+    const slots = compact
+      ? preparedSlots.filter((slot) =>
+          Math.hypot(slot.x - center.x, slot.z - center.z) <= COMPACT_HOME_RADIUS_M
+        )
+      : preparedSlots;
+    const manager = new PreparedParkingManager(
+      slots,
+      compact,
+      compact ? center : undefined
+    );
     const basedAircraft = basedSquadrons.reduce((sum, squadron) => sum + squadron.establishment, 0);
     const staticBudget = airfieldStaticBudget(
       role,
@@ -1039,15 +1147,24 @@ export function buildAirfieldPopulations(
         type: world.squadronAircraftType(squadron, options.date),
         weight: Math.max(1, squadron.establishment)
       }))
-      .filter(({ type }) => STATIC_AIRCRAFT_BASENAME[type.id] && typeAvailable(type, options.date));
+      .filter(({ type }) =>
+        STATIC_AIRCRAFT_BASENAME[type.id] &&
+        typeAvailable(type, options.date) &&
+        contentPackOwned(type.contentPack, options.ownedPacks)
+      );
     if (!weightedTypes.length) {
       const fallback = world.aircraftType(options.fallbackTypeId);
       const sideFallback = world.ds.aircraft.find((type) =>
         type.side === field.side &&
         STATIC_AIRCRAFT_BASENAME[type.id] &&
-        typeAvailable(type, options.date)
+        typeAvailable(type, options.date) &&
+        contentPackOwned(type.contentPack, options.ownedPacks)
       );
-      const selected = fallback.side === field.side ? fallback : sideFallback;
+      const selected =
+        fallback.side === field.side &&
+        contentPackOwned(fallback.contentPack, options.ownedPacks)
+          ? fallback
+          : sideFallback;
       if (selected && STATIC_AIRCRAFT_BASENAME[selected.id]) {
         weightedTypes.push({ type: selected, weight: 1 });
       }
@@ -1087,8 +1204,10 @@ export function buildAirfieldPopulations(
       service,
       basedSquadrons.length,
       effectiveAirfieldDensity,
+      effectiveAaaDensity,
       fullDetail,
       options.timeHHMM,
+      theaterProfileForMap(world.map(field.mapId)).airfield,
       slots
     );
     return {

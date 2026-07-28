@@ -44,7 +44,11 @@ export function aircraftEligible(
   typeId: string,
   pilot: PilotMeritRecord
 ): boolean {
-  return equipmentMerit(pilot) >= aircraftMeritRequired(world, squadron, date, typeId);
+  const activeAllocation = world
+    .squadronAircraftAllocations(squadron, date)
+    .some((entry) => entry.typeId === typeId);
+  return activeAllocation &&
+    equipmentMerit(pilot) >= aircraftMeritRequired(world, squadron, date, typeId);
 }
 
 type PayloadKind = AircraftType["payloads"][number]["kind"];

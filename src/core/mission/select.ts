@@ -7,11 +7,16 @@ import type { WeatherRoll } from "./weather.js";
 import { dist } from "../util/geo.js";
 import { formatAltitude, formatDistance } from "../util/units.js";
 import { resourcesForSide } from "../campaign/logistics.js";
+import { shiftedCampaignFront } from "../campaign/frontline.js";
 import {
   aircraftEligible,
   eligiblePayloads,
   equipmentMerit
 } from "../campaign/equipment.js";
+import {
+  eligibleMissionSquadrons,
+  eligibleMissionVehicles
+} from "./eligibility.js";
 
 export interface RationaleItem {
   factor: string;
@@ -36,12 +41,13 @@ export function selectMission(
   rng: Rng,
   forceTemplateId?: string,
   requestedTemplateId?: string,
-  requestWeight = 1
+  requestWeight = 1,
+  ownedPacks?: readonly string[]
 ): SelectionResult {
   const camp = getCampaign(db, campaignId);
   const sq = world.squadron(squadronId);
   const field = world.squadronAirfield(sq, camp.currentDate);
-  const front = world.frontLine(camp.mapId, camp.currentDate);
+  const front = shiftedCampaignFront(world, camp.mapId, camp.currentDate, camp.frontShiftM);
   const frontDistM = Math.min(...front.map((p) => dist(p, { x: field.x, z: field.z })));
   const frontDistKm = frontDistM / 1000;
   const units = camp.prefs.unitSystem;
@@ -60,7 +66,11 @@ export function selectMission(
   const munitions = resources.munitions;
   const avgFatigue = pilots.length ? pilots.reduce((s, p) => s + p.fatigue, 0) / pilots.length : 0;
   const recent = db.all(
-    "SELECT template_id FROM missions WHERE campaign_id=? AND squadron_id=? ORDER BY turn DESC LIMIT 3",
+    `SELECT template_id
+     FROM missions
+     WHERE campaign_id=? AND squadron_id=? AND status='resolved'
+     ORDER BY turn DESC, rowid DESC
+     LIMIT 5`,
     [campaignId, squadronId]
   ).map((r) => String(r.template_id));
 
@@ -70,6 +80,64 @@ export function selectMission(
     let w = (t.roles[sq.role] ?? 0) * t.historicalWeight;
     if (w <= 0) return { weight: 0, notes };
     notes.push({ factor: "Squadron role", detail: `${sq.role} squadrons fly ${t.name.toLowerCase()} (base weight ${t.roles[sq.role]})`, effect: t.roles[sq.role] ?? 0 });
+    if (t.profileKind === "strategic_intercept" || t.profileKind === "airfield_defense") {
+      const opposingSide = sq.side === "allied" ? "axis" : "allied";
+      const attackers = eligibleMissionSquadrons(world, {
+        mapId: camp.mapId,
+        date: camp.currentDate,
+        side: opposingSide,
+        squadronRoles: ["attack", "dive_bomber", "level_bomber"],
+        payloadKinds: ["bombs", "mixed"],
+        ownedPacks
+      });
+      if (!attackers.length) {
+        notes.push({
+          factor: "Opposing package",
+          detail: "No historically active, exportable bomber or attack unit is available in the selected content",
+          effect: 0
+        });
+        return { weight: 0, notes };
+      }
+      notes.push({
+        factor: "Opposing package",
+        detail: `${attackers.length} historically and content-eligible attacking formations can support this assignment`,
+        effect: 1
+      });
+    }
+    if (t.profileKind === "ground_hunt") {
+      const opposingSide = sq.side === "allied" ? "axis" : "allied";
+      const requiredKinds = ["armor", "artillery", "truck"] as const;
+      const missingKinds = requiredKinds.filter((kind) =>
+        eligibleMissionVehicles(world, {
+          mapId: camp.mapId,
+          date: camp.currentDate,
+          side: opposingSide,
+          kind,
+          ownedPacks
+        }).length === 0
+      );
+      if (missingKinds.length) {
+        notes.push({
+          factor: "Assault pocket assets",
+          detail: `No eligible ${missingKinds.join(", ")} assets are available for a mixed front-line assault pocket`,
+          effect: 0
+        });
+        return { weight: 0, notes };
+      }
+    }
+    for (const preference of world.targetPreferences(
+      camp.mapId,
+      sq.side,
+      camp.currentDate,
+      t.targetKind
+    )) {
+      w *= preference.weight;
+      notes.push({
+        factor: "Historical target priority",
+        detail: preference.rationale,
+        effect: preference.weight
+      });
+    }
 
     if (weather.ceilingM < t.minCeilingM) {
       notes.push({ factor: "Cloud base", detail: `Cloud base ${formatAltitude(weather.ceilingM, units)} is below the ${formatAltitude(t.minCeilingM, units)} this profile needs`, effect: 0 });
@@ -174,9 +242,17 @@ export function selectMission(
       w *= 0.4;
       notes.push({ factor: "Front distance", detail: `Front is ${formatDistance(frontDistM, units, distanceDecimals)} out — beyond comfortable radius for this profile`, effect: 0.4 });
     }
-    if (recent.includes(t.id)) {
-      w *= 0.55;
-      notes.push({ factor: "Recent tasking", detail: "Flew this profile in the last few days; operations wants variety", effect: 0.55 });
+    const recentCount = recent.filter((templateId) => templateId === t.id).length;
+    if (recentCount > 0) {
+      const recencyFactor = recentCount >= 2 ? 0.22 : 0.45;
+      w *= recencyFactor;
+      notes.push({
+        factor: "Recent tasking",
+        detail: recentCount >= 2
+          ? "This profile has appeared repeatedly in the recent log; operations strongly favors another assignment"
+          : "Flew this profile recently; operations favors variety",
+        effect: recencyFactor
+      });
     }
     return { weight: w, notes };
   };
@@ -194,6 +270,22 @@ export function selectMission(
     return { t, ...result };
   });
   const scored = weighed.filter((s) => s.weight > 0);
+  const lastFlownTemplateId = recent[0];
+  const rotated = !forceTemplateId && !requestedTemplateId && lastFlownTemplateId
+    ? scored.filter((candidate) => candidate.t.id !== lastFlownTemplateId)
+    : scored;
+  const selectionPool = rotated.length > 0 ? rotated : scored;
+  if (
+    selectionPool.length < scored.length &&
+    lastFlownTemplateId
+  ) {
+    const lastTemplate = world.templates().find((template) => template.id === lastFlownTemplateId);
+    globalRationale.push({
+      factor: "Mission rotation",
+      detail: `${lastTemplate?.name ?? "The last completed profile"} was held out because other valid assignments are available`,
+      effect: 0
+    });
+  }
 
   // Tell the player what was ruled out and why (first blocking factor per profile).
   for (const s of weighed) {
@@ -238,7 +330,7 @@ export function selectMission(
     if (scored.length === 0) {
       throw new Error("No mission profile fits this squadron today (weather or serviceability). Try passing a day.");
     }
-    chosen = rng.weighted(scored.map((s) => ({ item: s, weight: s.weight })));
+    chosen = rng.weighted(selectionPool.map((s) => ({ item: s, weight: s.weight })));
   }
 
   if (requestedTemplateId) {
@@ -272,6 +364,10 @@ export function selectMission(
   return {
     template: chosen.t,
     rationale: [...globalRationale, ...chosen.notes],
-    candidates: scored.map((s) => ({ id: s.t.id, name: s.t.name, weight: Math.round(s.weight * 100) / 100 }))
+    candidates: scored.map((s) => ({
+      id: s.t.id,
+      name: s.t.name,
+      weight: Math.round(s.weight * 100) / 100
+    }))
   };
 }

@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useMemo, useState } from "react";
-import { call } from "../api.js";
+import { call, type IntelPictureDto } from "../api.js";
 import { ShellCtx } from "../App.js";
 import { Panel, Chip } from "../ui.js";
 
@@ -7,19 +7,73 @@ export function IntelTab() {
   const shell = useContext(ShellCtx);
   const [events, setEvents] = useState<Array<Record<string, unknown>>>([]);
   const [claims, setClaims] = useState<Array<Record<string, unknown>>>([]);
+  const [picture, setPicture] = useState<IntelPictureDto | null>(null);
   const [kind, setKind] = useState("");
 
   useEffect(() => {
     void call<typeof events>("campaign.events").then(setEvents).catch(() => {});
     void call<typeof claims>("campaign.claims").then(setClaims).catch(() => {});
-  }, [shell.dash?.camp.turn]);
+    void call<IntelPictureDto>("campaign.intel").then(setPicture).catch(() => {});
+  }, [shell.dash?.camp.turn, shell.dash?.camp.currentDate]);
 
   const kinds = useMemo(() => [...new Set(events.map((e) => String(e.kind)))], [events]);
   const list = events.filter((e) => !kind || e.kind === kind);
+  const orderOfBattle = picture?.subjects.filter(
+    (subject) => subject.subjectType === "squadron"
+  ) ?? [];
+  const ageLabel = (ageDays: number | null) =>
+    ageDays === null ? "age unknown" : ageDays === 0 ? "today" : `${ageDays}d old`;
+  const fieldAssessment = (field: {
+    source: string | null;
+    confidence: number;
+    ageDays: number | null;
+  }) => field.source
+    ? `${Math.round(field.confidence * 100)}% · ${field.source} · ${ageLabel(field.ageDays)}`
+    : "no report";
 
   return (
     <div>
       <h2 className="screen">Intelligence & signals</h2>
+      <Panel title={`Discovered order of battle (${orderOfBattle.length})`}>
+        <table className="grid">
+          <thead>
+            <tr>
+              <th>Unit</th><th>Affiliation</th><th>Base</th><th>Type</th>
+              <th>Strength</th><th>Aces</th><th>Assessment</th>
+            </tr>
+          </thead>
+          <tbody>
+            {orderOfBattle.map((subject) => (
+              <tr key={subject.subjectId}>
+                <td>
+                  <b>{subject.identity.code ?? subject.identity.name}</b>{" "}
+                  <span className="dim small">{subject.identity.name}</span>
+                </td>
+                <td><Chip kind={subject.friendly ? "ok" : "bad"}>{subject.friendly ? "friendly" : "enemy"}</Chip></td>
+                <td className="small">
+                  <div>{subject.base.display}</div>
+                  <div className="dim">{fieldAssessment(subject.base)}</div>
+                </td>
+                <td className="small">
+                  <div>{subject.aircraftType.display}</div>
+                  <div className="dim">{fieldAssessment(subject.aircraftType)}</div>
+                </td>
+                <td className="small">
+                  <div className="mono">{subject.strength.display}</div>
+                  <div className="dim">{fieldAssessment(subject.strength)}</div>
+                </td>
+                <td className="small">
+                  <div>{subject.aces.display}</div>
+                  <div className="dim">{fieldAssessment(subject.aces)}</div>
+                </td>
+                <td className="small">
+                  {Math.round(subject.confidence * 100)}% · {subject.source} · {ageLabel(subject.ageDays)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Panel>
       <div className="cols c21">
         <Panel title={`Signals log (${list.length})`} right={
           <select value={kind} onChange={(e) => setKind(e.target.value)} style={{ width: 140 }}>

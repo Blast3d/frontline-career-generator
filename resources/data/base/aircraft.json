@@ -10,6 +10,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\lagg3s29.txt",
     "model": "graphics\\planes\\lagg3s29\\lagg3s29.mgm",
     "cruiseKph": 400,
+    "bestClimbKph": 270,
+    "climbRateMps": 5.08,
     "maxAltM": 8500,
     "contentPack": "BOS",
     "payloads": [
@@ -45,6 +47,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\yak1s69.txt",
     "model": "graphics\\planes\\yak1s69\\yak1s69.mgm",
     "cruiseKph": 420,
+    "bestClimbKph": 270,
+    "climbRateMps": 6.604,
     "maxAltM": 9000,
     "contentPack": "BOS",
     "payloads": [
@@ -74,6 +78,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\la5s8.txt",
     "model": "graphics\\planes\\la5s8\\la5s8.mgm",
     "cruiseKph": 430,
+    "bestClimbKph": 280,
+    "climbRateMps": 6.604,
     "maxAltM": 9500,
     "contentPack": "BOS",
     "payloads": [
@@ -103,6 +109,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\il2m42.txt",
     "model": "graphics\\planes\\il2m42\\il2m42.mgm",
     "cruiseKph": 340,
+    "bestClimbKph": 250,
+    "climbRateMps": 3.556,
     "maxAltM": 5500,
     "contentPack": "BOS",
     "payloads": [
@@ -146,6 +154,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\pe2s87.txt",
     "model": "graphics\\planes\\pe2s87\\pe2s87.mgm",
     "cruiseKph": 400,
+    "bestClimbKph": 300,
+    "climbRateMps": 4.064,
     "maxAltM": 8000,
     "contentPack": "BOS",
     "payloads": [
@@ -182,6 +192,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\u2vs.txt",
     "model": "graphics\\planes\\u2vs\\u2vs.mgm",
     "cruiseKph": 120,
+    "bestClimbKph": 90,
+    "climbRateMps": 3.048,
     "maxAltM": 3000,
     "contentPack": "COLLECTOR",
     "payloads": [
@@ -205,6 +217,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\bf109f4.txt",
     "model": "graphics\\planes\\bf109f4\\bf109f4.mgm",
     "cruiseKph": 450,
+    "bestClimbKph": 270,
+    "climbRateMps": 6.096,
     "maxAltM": 10500,
     "contentPack": "BOS",
     "payloads": [
@@ -234,6 +248,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\bf109g2.txt",
     "model": "graphics\\planes\\bf109g2\\bf109g2.mgm",
     "cruiseKph": 460,
+    "bestClimbKph": 270,
+    "climbRateMps": 6.604,
     "maxAltM": 11000,
     "contentPack": "BOS",
     "payloads": [
@@ -264,6 +280,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\fw190a3.txt",
     "model": "graphics\\planes\\fw190a3\\fw190a3.mgm",
     "cruiseKph": 450,
+    "bestClimbKph": 280,
+    "climbRateMps": 5.588,
     "maxAltM": 10000,
     "contentPack": "BOS",
     "payloads": [
@@ -294,6 +312,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\ju87d3.txt",
     "model": "graphics\\planes\\ju87d3\\ju87d3.mgm",
     "cruiseKph": 300,
+    "bestClimbKph": 230,
+    "climbRateMps": 3.048,
     "maxAltM": 7000,
     "contentPack": "BOS",
     "payloads": [
@@ -324,6 +344,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\ju88a4.txt",
     "model": "graphics\\planes\\ju88a4\\ju88a4.mgm",
     "cruiseKph": 380,
+    "bestClimbKph": 300,
+    "climbRateMps": 4.064,
     "maxAltM": 8000,
     "contentPack": "BOS",
     "payloads": [
@@ -360,6 +382,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\he111h6.txt",
     "model": "graphics\\planes\\he111h6\\he111h6.mgm",
     "cruiseKph": 340,
+    "bestClimbKph": 250,
+    "climbRateMps": 3.048,
     "maxAltM": 7500,
     "contentPack": "BOS",
     "payloads": [
@@ -390,6 +414,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\p47d28.txt",
     "model": "graphics\\planes\\p47d28\\p47d28.mgm",
     "cruiseKph": 450,
+    "bestClimbKph": 260,
+    "climbRateMps": 9.144,
     "maxAltM": 11500,
     "contentPack": "BOBP",
     "payloads": [
@@ -433,6 +459,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\p51d15.txt",
     "model": "graphics\\planes\\p51d15\\p51d15.mgm",
     "cruiseKph": 470,
+    "bestClimbKph": 270,
+    "climbRateMps": 10.16,
     "maxAltM": 12500,
     "contentPack": "BOBP",
     "payloads": [
@@ -464,6 +492,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\p38j25.txt",
     "model": "graphics\\planes\\p38j25\\p38j25.mgm",
     "cruiseKph": 440,
+    "bestClimbKph": 260,
+    "climbRateMps": 10.16,
     "maxAltM": 12000,
     "contentPack": "BOBP",
     "payloads": [
@@ -499,6 +529,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\bf109g14.txt",
     "model": "graphics\\planes\\bf109g14\\bf109g14.mgm",
     "cruiseKph": 460,
+    "bestClimbKph": 280,
+    "climbRateMps": 7.62,
     "maxAltM": 11500,
     "contentPack": "BOBP",
     "payloads": [
@@ -528,6 +560,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\bf109k4.txt",
     "model": "graphics\\planes\\bf109k4\\bf109k4.mgm",
     "cruiseKph": 480,
+    "bestClimbKph": 280,
+    "climbRateMps": 10.16,
     "maxAltM": 12500,
     "contentPack": "BOBP",
     "payloads": [
@@ -552,6 +586,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\fw190a8.txt",
     "model": "graphics\\planes\\fw190a8\\fw190a8.mgm",
     "cruiseKph": 450,
+    "bestClimbKph": 280,
+    "climbRateMps": 5.588,
     "maxAltM": 10000,
     "contentPack": "BOBP",
     "payloads": [
@@ -581,6 +617,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\fw190d9.txt",
     "model": "graphics\\planes\\fw190d9\\fw190d9.mgm",
     "cruiseKph": 470,
+    "bestClimbKph": 290,
+    "climbRateMps": 5.588,
     "maxAltM": 11500,
     "contentPack": "BOBP",
     "payloads": [
@@ -610,6 +648,8 @@
     "script": "LuaScripts\\WorldObjects\\Planes\\p51b5.txt",
     "model": "graphics\\planes\\p51b5\\p51b5.mgm",
     "cruiseKph": 450,
+    "bestClimbKph": 270,
+    "climbRateMps": 10.16,
     "maxAltM": 12500,
     "contentPack": "BON",
     "payloads": [
@@ -628,5 +668,57 @@
       }
     ],
     "availableFrom": "1943-12-01"
+  },
+  {
+    "id": "b25draf",
+    "name": "B-25D Mitchell (AI)",
+    "side": "allied",
+    "roles": [
+      "level_bomber"
+    ],
+    "parkingSize": "large",
+    "script": "LuaScripts\\WorldObjects\\Planes\\b25draf.txt",
+    "model": "graphics\\planes\\b25draf\\b25draf.mgm",
+    "cruiseKph": 280,
+    "bestClimbKph": 250,
+    "climbRateMps": 3.048,
+    "maxAltM": 7500,
+    "contentPack": "BOBP",
+    "control": "ai_only",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "Internal medium bomb load",
+        "kind": "bombs",
+        "wmMask": 1
+      }
+    ],
+    "availableFrom": "1941-06-01"
+  },
+  {
+    "id": "b26b55",
+    "name": "B-26B-55 Marauder (AI)",
+    "side": "allied",
+    "roles": [
+      "level_bomber"
+    ],
+    "parkingSize": "large",
+    "script": "LuaScripts\\WorldObjects\\Planes\\b26b55.txt",
+    "model": "graphics\\planes\\b26b55\\b26b55.mgm",
+    "cruiseKph": 290,
+    "bestClimbKph": 260,
+    "climbRateMps": 3.302,
+    "maxAltM": 8000,
+    "contentPack": "BON",
+    "control": "ai_only",
+    "payloads": [
+      {
+        "id": 0,
+        "name": "Internal medium bomb load",
+        "kind": "bombs",
+        "wmMask": 1
+      }
+    ],
+    "availableFrom": "1941-06-01"
   }
 ]

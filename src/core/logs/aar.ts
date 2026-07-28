@@ -1,6 +1,6 @@
 import { World } from "../data/loader.js";
 import type { MissionPlan } from "../mission/plan.js";
-import { LogSet, extractEvents, ticksToMinutes } from "./parse.js";
+import { LogSet, extractEvents, ticksToMinutes, trimAfterMissionEnd } from "./parse.js";
 import { distToPolyline } from "../util/geo.js";
 
 /** After-action report derived from mission logs. Matching is name-based: the writer
@@ -82,7 +82,7 @@ export function mergeLogSets(sets: LogSet[]): LogSet {
   if (sets.length === 0) throw new Error("At least one IL-2 log set is required.");
   const seen = new Set<string>();
   const lines = sets
-    .flatMap((set) => set.lines)
+    .flatMap((set) => trimAfterMissionEnd(set.lines))
     .filter((line) => {
       const key = logLineKey(line);
       if (seen.has(key)) return false;

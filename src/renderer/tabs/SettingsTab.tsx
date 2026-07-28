@@ -3,8 +3,7 @@ import { call, CampaignPrefs, DiagnosticsReport, pct } from "../api.js";
 import { ShellCtx } from "../App.js";
 import { Panel, ErrorBox } from "../ui.js";
 import { missionPreferencePreview } from "../../core/mission/preferenceEffects.js";
-
-const KNOWN_PACKS = ["BOS", "BOM", "BOK", "BOBP", "BON", "COLLECTOR"];
+import { CONTENT_PACKS } from "../../core/config/contentPacks.js";
 
 export function SettingsTab() {
   const shell = useContext(ShellCtx);
@@ -72,10 +71,15 @@ export function SettingsTab() {
           </Panel>
           <Panel title="Content you own">
             <p className="dim small">Missions only use aircraft and vehicles from packs you tick. BOS covers the sample Stalingrad data.</p>
-            {KNOWN_PACKS.map((p) => (
-              <label key={p} className="checkline">
-                <input type="checkbox" checked={owned.includes(p)}
-                  onChange={(e) => saveOwned(e.target.checked ? [...owned, p] : owned.filter((x) => x !== p))} /> {p}
+            {CONTENT_PACKS.map((pack) => (
+              <label key={pack.id} className="checkline">
+                <input type="checkbox" checked={owned.includes(pack.id)}
+                  onChange={(e) => saveOwned(
+                    e.target.checked
+                      ? [...owned, pack.id]
+                      : owned.filter((ownedId) => ownedId !== pack.id)
+                  )} /> {pack.id} — {pack.label}
+                {pack.readiness === "planned" && <span className="dim small"> (scaffolded)</span>}
               </label>
             ))}
           </Panel>
@@ -126,6 +130,10 @@ export function SettingsTab() {
               <label className="f"><span>Enemy pilot quality — {pct(prefs.enemySkill)}</span>
                 <input type="range" min={0} max={1} step={0.05} value={prefs.enemySkill} onChange={s("enemySkill")} />
               </label>
+              <label className="f"><span>AI reconnaissance success — {pct(prefs.aiReconSuccessChance)}</span>
+                <input type="range" min={0} max={1} step={0.05}
+                  value={prefs.aiReconSuccessChance} onChange={s("aiReconSuccessChance")} />
+              </label>
               {preview && (
                 <div className="preference-preview">
                   <div className="kv compact">
@@ -137,6 +145,8 @@ export function SettingsTab() {
                     <span>{pct(preview.ambientEnemyPatrolChance)} chance, up to {preview.friendlyPatrolCount} x {preview.fighterAircraftPerGroup}</span>
                     <span className="k">Escorted home-field raid</span>
                     <span>{pct(preview.homeAirfieldRaidChance)}</span>
+                    <span className="k">Friendly-airspace fighter probe</span>
+                    <span>{pct(preview.enemyFighterProbeChance)} at neutral momentum (5%-25% war range)</span>
                     <span className="k">Friendly AO patrols</span>
                     <span>{preview.friendlyPatrolCount} x {preview.fighterAircraftPerGroup}</span>
                     <span className="k">Bomber formation</span>
@@ -151,6 +161,8 @@ export function SettingsTab() {
                     <span>about {preview.operationalAirfieldStaticTarget} aircraft</span>
                     <span className="k">Typical enemy skill</span>
                     <span>{pct(preview.typicalEnemySkillMin)}-{pct(preview.typicalEnemySkillMax)}</span>
+                    <span className="k">Daily AI recon baseline</span>
+                    <span>{pct(prefs.aiReconSuccessChance)} before weather, resources, aircraft capability, and return risk</span>
                   </div>
                 </div>
               )}

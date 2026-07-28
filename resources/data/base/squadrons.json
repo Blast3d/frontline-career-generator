@@ -542,5 +542,199 @@
     "establishment": 10,
     "quality": 0.6,
     "callsigns": []
+  },
+  {
+    "id": "raf_180sq",
+    "code": "No. 180 Sqn RAF",
+    "name": "No. 180 Squadron RAF, 139 Wing",
+    "service": "raf",
+    "side": "allied",
+    "role": "level_bomber",
+    "mapId": "rheinland",
+    "playerSelectable": false,
+    "basing": [
+      {
+        "from": "1944-10-01",
+        "airfieldId": "af_b58_melsbroek"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1944-10-01",
+        "typeId": "b25draf"
+      }
+    ],
+    "establishment": 18,
+    "quality": 0.68,
+    "callsigns": [
+      "Mitchell"
+    ],
+    "note": "AI-only 2nd Tactical Air Force medium-bomber support during the Ardennes period."
+  },
+  {
+    "id": "us_322bg",
+    "code": "322nd BG",
+    "name": "322nd Bombardment Group (Medium)",
+    "service": "usaaf",
+    "side": "allied",
+    "role": "level_bomber",
+    "mapId": "rheinland",
+    "playerSelectable": false,
+    "basing": [
+      {
+        "from": "1944-11-01",
+        "airfieldId": "af_b78_eindhoven"
+      },
+      {
+        "from": "1944-12-25",
+        "airfieldId": "af_a92_st_trond"
+      },
+      {
+        "from": "1944-12-29",
+        "airfieldId": "af_diest"
+      },
+      {
+        "from": "1945-02-07",
+        "airfieldId": "af_bierset"
+      },
+      {
+        "from": "1945-03-10",
+        "airfieldId": "af_y29_asch"
+      },
+      {
+        "from": "1945-04-04",
+        "airfieldId": "af_koeln_ostheim"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1943-06-01",
+        "typeId": "b26b55"
+      }
+    ],
+    "establishment": 18,
+    "quality": 0.7,
+    "callsigns": [
+      "Roughman"
+    ],
+    "note": "AI-only B-26 basing sequence uses represented Rheinland fields from PWCG 322nd BG data; gaps at unrepresented fields retain the last represented base."
+  },
+  {
+    "id": "us_387bg",
+    "code": "387th BG",
+    "name": "387th Bombardment Group (Medium)",
+    "service": "usaaf",
+    "side": "allied",
+    "role": "level_bomber",
+    "mapId": "rheinland",
+    "playerSelectable": false,
+    "basing": [
+      {
+        "from": "1944-11-01",
+        "airfieldId": "af_petit_brogel"
+      },
+      {
+        "from": "1944-12-20",
+        "airfieldId": "af_a92_st_trond"
+      },
+      {
+        "from": "1944-12-25",
+        "airfieldId": "af_petit_brogel"
+      },
+      {
+        "from": "1944-12-29",
+        "airfieldId": "af_a92_st_trond"
+      },
+      {
+        "from": "1945-02-07",
+        "airfieldId": "af_y29_asch"
+      },
+      {
+        "from": "1945-03-10",
+        "airfieldId": "af_y32_ophoven"
+      },
+      {
+        "from": "1945-04-04",
+        "airfieldId": "af_eudenbach_asbach"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1943-06-01",
+        "typeId": "b26b55"
+      }
+    ],
+    "establishment": 18,
+    "quality": 0.7,
+    "callsigns": [
+      "Roughman"
+    ],
+    "note": "AI-only B-26 basing sequence uses represented Rheinland fields from PWCG 387th BG data."
+  },
+  {
+    "id": "us_10prg",
+    "code": "10th PRG",
+    "name": "10th Photographic Group (Reconnaissance)",
+    "service": "usaaf",
+    "side": "allied",
+    "role": "recon",
+    "mapId": "rheinland",
+    "playerSelectable": false,
+    "missionExportable": false,
+    "aiReconCapability": {
+      "mode": "offscreen_abstract",
+      "from": "1944-09-01",
+      "to": "1945-05-08",
+      "note": "The group operated F-5 photographic Lightnings in the European theater. The native P-38J is only a planning proxy because the exact camera-equipped F-5 variant is unavailable, so these sorties remain off-screen."
+    },
+    "basing": [
+      {
+        "from": "1944-09-01",
+        "airfieldId": "af_a78_florennes"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1944-09-01",
+        "typeId": "p38j25"
+      }
+    ],
+    "establishment": 12,
+    "quality": 0.72,
+    "callsigns": [],
+    "note": "AI intelligence abstraction only; it must not be emitted as a camera-equipped P-38J mission asset."
+  },
+  {
+    "id": "lw_nagr13_1",
+    "code": "1./NAGr. 13",
+    "name": "1. Staffel, Nahaufklärungsgruppe 13",
+    "service": "luftwaffe",
+    "side": "axis",
+    "role": "recon",
+    "mapId": "rheinland",
+    "playerSelectable": false,
+    "missionExportable": false,
+    "aiReconCapability": {
+      "mode": "offscreen_abstract",
+      "from": "1944-07-01",
+      "to": "1945-05-08",
+      "note": "Short-range reconnaissance Bf 109 camera variants served in the western theater. The native Bf 109 G-14 represents performance only; no unsupported camera variant is exported."
+    },
+    "basing": [
+      {
+        "from": "1944-07-01",
+        "airfieldId": "af_bonn_hangelar"
+      }
+    ],
+    "aircraft": [
+      {
+        "from": "1944-07-01",
+        "typeId": "bf109g14"
+      }
+    ],
+    "establishment": 8,
+    "quality": 0.62,
+    "callsigns": [],
+    "note": "Off-screen tactical reconnaissance abstraction; represented field and aircraft are simulation anchors, not an exportable photo-recon variant."
   }
 ]

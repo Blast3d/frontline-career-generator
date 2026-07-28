@@ -21,6 +21,12 @@ import {
   type SideResources
 } from "./logistics.js";
 import type { Side } from "../data/types.js";
+import { simulateDailyAiRecon } from "./intel.js";
+import { appendPilotHistory } from "./history.js";
+import {
+  squadronOperationalViability,
+  synchronizeSquadronConversions
+} from "./viability.js";
 
 /** One campaign turn = the world moving forward `daysPerTurn` days, resolved after
  *  the player's mission (or when the player passes time). Deterministic: everything
@@ -56,6 +62,13 @@ export function requestReplacements(
   notes: string[] = []
 ): void {
   for (const sq of world.squadronsOnMap(camp.mapId)) {
+    if (!sq.playerSelectable) {
+      db.run(
+        "DELETE FROM replacements WHERE campaign_id=? AND squadron_id=?",
+        [camp.id, sq.id]
+      );
+      continue;
+    }
     const resources = resourcesForSide(camp, sq.side);
     const squadronState = db.get(
       "SELECT morale FROM squadron_state WHERE campaign_id=? AND squadron_id=?",
@@ -172,6 +185,10 @@ export function deliverReplacements(db: Db, world: World, camp: CampaignRow, dat
   for (const r of due) {
     const sqId = String(r.squadron_id);
     const sq = world.squadron(sqId);
+    if (!sq.playerSelectable) {
+      db.run("DELETE FROM replacements WHERE id=?", [r.id]);
+      continue;
+    }
     const currentCamp = getCampaign(db, camp.id);
     const resources = resourcesForSide(currentCamp, sq.side);
     const squadronState = db.get(
@@ -413,6 +430,19 @@ function applyHistoricalPilotTimeline(
 
     const status = record.statusAfter ?? "transferred";
     db.run("UPDATE pilots SET status=?, wound_until=NULL WHERE id=?", [status, pilot.id]);
+    if (status === "kia") {
+      appendPilotHistory(db, {
+        campaignId: camp.id,
+        pilotId: pilot.id,
+        squadronId: pilot.squadronId,
+        date: record.activeTo,
+        turn,
+        kind: "death",
+        source: "historical",
+        summary: record.note ?? "Killed in action at the end of the historical posting.",
+        details: { status }
+      });
+    }
     const title = status === "kia"
       ? `${pilot.name} killed in action`
       : status === "mia"
@@ -447,10 +477,25 @@ function simulateSquadronDay(
   const state = db.get("SELECT morale, tempo FROM squadron_state WHERE campaign_id=? AND squadron_id=?", [camp.id, sqId]);
   const tempo = state ? Number(state.tempo) : 1;
   const squadronMorale = state ? Number(state.morale) : 0.5;
+  const viability = squadronOperationalViability(
+    db,
+    world,
+    camp.id,
+    sqId,
+    date,
+    {
+      unavailablePilotIds: flownPilotIds,
+      unavailableAircraftIds
+    }
+  );
+  const authorizedTypes = new Set(viability.authorizedTypeIds);
   const ready = db
     .all("SELECT * FROM aircraft WHERE campaign_id=? AND squadron_id=? AND status='ready'", [camp.id, sqId])
     .map(mapAircraft)
-    .filter((aircraft) => !unavailableAircraftIds.has(aircraft.id));
+    .filter((aircraft) =>
+      authorizedTypes.has(aircraft.typeId) &&
+      !unavailableAircraftIds.has(aircraft.id)
+    );
   // Player personas and historical pilots are never exposed to random off-screen losses.
   const pilots = pilotsOf(db, camp.id, sqId).filter((p) =>
     p.status === "active" &&
@@ -458,7 +503,9 @@ function simulateSquadronDay(
     !p.aceRef &&
     !flownPilotIds.has(p.id)
   );
-  if (ready.length === 0 || pilots.length === 0) return { sorties: 0, losses: 0 };
+  if (!viability.viable || ready.length === 0 || pilots.length === 0) {
+    return { sorties: 0, losses: 0 };
+  }
 
   const resources = resourcesForSide(camp, sq.side);
   const weatherFactor = rng.range(0.6, 1.1);
@@ -479,7 +526,14 @@ function simulateSquadronDay(
   const sorties = Math.max(0, Math.min(
     ready.length,
     pilots.length,
-    Math.round(Math.min(ready.length, pilots.length) * tempo * weatherFactor * 0.7 * resourceFactor)
+    Math.round(
+      Math.min(ready.length, pilots.length) *
+      tempo *
+      viability.tempoFactor *
+      weatherFactor *
+      0.7 *
+      resourceFactor
+    )
   ));
   let losses = 0;
 
@@ -498,6 +552,8 @@ function simulateSquadronDay(
       [pilot.id]
     );
     db.run("UPDATE aircraft SET hours=hours+? WHERE id=?", [rng.range(0.7, 1.8), ac.id]);
+    let outcome = "returned";
+    let victoryKind: "air" | "ground" | null = null;
 
     if (rng.chance((baseLoss[sq.role] ?? 0.02) * (1.2 - sq.quality * 0.5))) {
       losses++;
@@ -505,19 +561,50 @@ function simulateSquadronDay(
       const roll = rng.float();
       if (roll < 0.20) {
         db.run("UPDATE pilots SET status='kia' WHERE id=?", [pilot.id]);
+        outcome = "kia";
+        appendPilotHistory(db, {
+          campaignId: camp.id,
+          pilotId: pilot.id,
+          squadronId: sqId,
+          date,
+          turn,
+          kind: "death",
+          source: "simulated",
+          summary: "Killed during off-screen squadron operations.",
+          details: { status: "kia", aircraftTypeId: ac.typeId }
+        });
         notes.push(`${sq.code}: ${pilot.name} failed to return.`);
         addEvent(db, camp.id, turn, date, "pilot", `${pilot.name} lost`, `${sq.name} reports ${pilot.name} missing, believed killed, during operations near the front.`);
       } else if (roll < 0.30) {
         db.run("UPDATE pilots SET status='pow' WHERE id=?", [pilot.id]);
+        outcome = "pow";
         notes.push(`${sq.code}: ${pilot.name} down behind the lines — presumed captured.`);
       } else if (roll < 0.65) {
-        db.run("UPDATE pilots SET status='wounded', wound_until=? WHERE id=?", [addDays(date, rng.int(4, 15)), pilot.id]);
+        const woundUntil = addDays(date, rng.int(4, 15));
+        db.run(
+          "UPDATE pilots SET status='wounded', wounds=wounds+1, wound_until=? WHERE id=?",
+          [woundUntil, pilot.id]
+        );
+        outcome = "wounded";
+        appendPilotHistory(db, {
+          campaignId: camp.id,
+          pilotId: pilot.id,
+          squadronId: sqId,
+          date,
+          turn,
+          kind: "wound",
+          source: "simulated",
+          summary: `Wounded during off-screen operations; unavailable until ${woundUntil}.`,
+          details: { woundUntil, aircraftTypeId: ac.typeId }
+        });
         notes.push(`${sq.code}: ${pilot.name} wounded; aircraft written off.`);
       } else {
+        outcome = "aircraft_lost";
         notes.push(`${sq.code}: ${pilot.name} returned safely after losing an aircraft.`);
       }
     } else if (rng.chance(0.05)) {
       db.run("UPDATE aircraft SET status='damaged', condition=? WHERE id=?", [rng.range(0.35, 0.8), ac.id]);
+      outcome = "aircraft_damaged";
     } else if (
       sq.role === "fighter" &&
       rng.chance(
@@ -529,10 +616,50 @@ function simulateSquadronDay(
       )
     ) {
       db.run("UPDATE pilots SET victories=victories+1, career_points=career_points+5 WHERE id=?", [pilot.id]);
+      victoryKind = "air";
+      appendPilotHistory(db, {
+        campaignId: camp.id,
+        pilotId: pilot.id,
+        squadronId: sqId,
+        date,
+        turn,
+        kind: "victory",
+        source: "simulated",
+        summary: "Credited with an off-screen aerial victory.",
+        details: { victoryKind: "air" }
+      });
       addEvent(db, camp.id, turn, date, "pilot", `${pilot.name} scores`, `${sq.name} credits ${pilot.name} with an off-screen aerial victory.`);
     } else if (["attack", "dive_bomber", "level_bomber"].includes(sq.role) && rng.chance(0.08 + pilot.skill * 0.04)) {
       db.run("UPDATE pilots SET ground_victories=ground_victories+1, career_points=career_points+1 WHERE id=?", [pilot.id]);
+      victoryKind = "ground";
+      appendPilotHistory(db, {
+        campaignId: camp.id,
+        pilotId: pilot.id,
+        squadronId: sqId,
+        date,
+        turn,
+        kind: "victory",
+        source: "simulated",
+        summary: "Credited with an off-screen ground victory.",
+        details: { victoryKind: "ground" }
+      });
     }
+    appendPilotHistory(db, {
+      campaignId: camp.id,
+      pilotId: pilot.id,
+      squadronId: sqId,
+      date,
+      turn,
+      kind: "mission_outcome",
+      source: "simulated",
+      summary: `Off-screen sortie: ${outcome.replaceAll("_", " ")}${victoryKind ? `, ${victoryKind} victory credited` : ""}.`,
+      details: {
+        outcome,
+        victoryKind,
+        aircraftTypeId: ac.typeId,
+        conversionActive: viability.conversion !== null
+      }
+    });
   }
 
   const moraleDelta = losses > 0 ? -0.05 * losses : 0.02;
@@ -550,9 +677,10 @@ function simulateSquadronDay(
 
 function checkPromotionsAndAwards(db: Db, world: World, camp: CampaignRow, date: string, turn: number, notes: string[]): void {
   for (const sq of world.squadronsOnMap(camp.mapId)) {
+    const squadronPilots = pilotsOf(db, camp.id, sq.id);
+    if (!squadronPilots.length) continue;
     const ranks = world.ranksFor(sq.service).ranks;
     const awards = world.ds.awards.filter((a) => a.service === sq.service);
-    const squadronPilots = pilotsOf(db, camp.id, sq.id);
     let commanderId = squadronPilots.find((pilot) =>
       pilot.status === "active" && pilot.flightPosition === "squadron_commander"
     )?.id;
@@ -590,12 +718,34 @@ function checkPromotionsAndAwards(db: Db, world: World, camp: CampaignRow, date:
         p.aceSince = date;
         p.skill = Math.min(1, p.skill + 0.03);
         p.morale = Math.min(1, p.morale + 0.05);
+        appendPilotHistory(db, {
+          campaignId: camp.id,
+          pilotId: p.id,
+          squadronId: sq.id,
+          date,
+          turn,
+          kind: "award",
+          source: "career",
+          summary: "Officially recognized as an ace.",
+          details: { awardId: "ace_status", victories: p.victories }
+        });
       }
       const curIdx = Math.max(0, ranks.findIndex((r) => r.id === p.rankId));
       const next = ranks[curIdx + 1];
       let rankIdx = curIdx;
       if (!p.aceRef && next && p.victories >= next.minVictories && p.sorties >= next.minSorties) {
         db.run("UPDATE pilots SET rank_id=? WHERE id=?", [next.id, p.id]);
+        appendPilotHistory(db, {
+          campaignId: camp.id,
+          pilotId: p.id,
+          squadronId: sq.id,
+          date,
+          turn,
+          kind: "promotion",
+          source: "career",
+          summary: `Promoted from ${ranks[curIdx].name} to ${next.name}.`,
+          details: { fromRankId: ranks[curIdx].id, toRankId: next.id }
+        });
         addEvent(db, camp.id, turn, date, "award", `${p.name} promoted`, `${p.name} of ${sq.name} is promoted to ${next.name}.`);
         if (p.isPlayer) notes.push(`You have been promoted to ${next.name}.`);
         rankIdx = curIdx + 1;
@@ -617,6 +767,20 @@ function checkPromotionsAndAwards(db: Db, world: World, camp: CampaignRow, date:
         }
         if (flightPositionPriority(earnedPosition) > flightPositionPriority(p.flightPosition)) {
           db.run("UPDATE pilots SET flight_position=? WHERE id=?", [earnedPosition, p.id]);
+          appendPilotHistory(db, {
+            campaignId: camp.id,
+            pilotId: p.id,
+            squadronId: sq.id,
+            date,
+            turn,
+            kind: "appointment",
+            source: "career",
+            summary: `Appointed ${flightPositionLabel(earnedPosition).toLowerCase()}.`,
+            details: {
+              fromPosition: p.flightPosition,
+              toPosition: earnedPosition
+            }
+          });
           if (earnedPosition === "squadron_commander") commanderId = p.id;
           addEvent(
             db,
@@ -637,6 +801,17 @@ function checkPromotionsAndAwards(db: Db, world: World, camp: CampaignRow, date:
           (a.criteria.victories !== undefined || a.criteria.sorties !== undefined);
         if (ok) {
           db.run("UPDATE pilots SET awards_json=? WHERE id=?", [JSON.stringify([...p.awards, a.id]), p.id]);
+          appendPilotHistory(db, {
+            campaignId: camp.id,
+            pilotId: p.id,
+            squadronId: sq.id,
+            date,
+            turn,
+            kind: "award",
+            source: "career",
+            summary: `Awarded ${a.name}.`,
+            details: { awardId: a.id, awardName: a.name }
+          });
           addEvent(db, camp.id, turn, date, "award", `${a.name} awarded`, `${p.name} of ${sq.name} receives the ${a.name}.`);
           if (p.isPlayer) notes.push(`Awarded: ${a.name}.`);
           p.awards.push(a.id);
@@ -798,7 +973,8 @@ export function resolveTurn(
   options: TurnResolutionOptions = {}
 ): TurnReport {
   const camp = getCampaign(db, campaignId);
-  const flownPilotIds = new Set(options.unavailablePilotIds ?? []);
+  const playerUnavailablePilotIds = new Set(options.unavailablePilotIds ?? []);
+  const flownPilotIds = new Set(playerUnavailablePilotIds);
   const unavailableAircraftIds = new Set(options.unavailableAircraftIds ?? []);
   const turn = camp.turn + 1;
   const rng = rngFor(camp.seed, turn, "world");
@@ -806,9 +982,16 @@ export function resolveTurn(
   const headlines: string[] = [];
   const squadronNotes: string[] = [];
   let frontShiftKm = 0;
+  let alliedSorties = 0;
+  let axisSorties = 0;
+  let alliedLosses = 0;
+  let axisLosses = 0;
 
   db.transaction(() => {
-    // Historical events between old and new date (inclusive of newDate).
+    // Advance every calendar day exactly once. Historical personnel changes and
+    // off-screen operations cannot be deferred to only the final day of a
+    // multi-day turn because that erases intermediate sorties and losses.
+    let previousDate = camp.currentDate;
     for (let d = addDays(camp.currentDate, 1); cmpIso(d, newDate) <= 0; d = addDays(d, 1)) {
       for (const evd of world.ds.events.filter((e) => e.date === d && (!e.mapId || e.mapId === camp.mapId))) {
         addEvent(db, campaignId, turn, d, "world", evd.title, evd.text);
@@ -832,40 +1015,79 @@ export function resolveTurn(
           }
         }
       }
-    }
-
-    // Ground war pressure: sortie balance + supply nudges the dynamic front offset.
-    const operationalCamp = getCampaign(db, campaignId);
-    applyHistoricalPilotTimeline(db, world, operationalCamp, newDate, turn, squadronNotes);
-    let alliedSorties = 0, axisSorties = 0, alliedLosses = 0, axisLosses = 0;
-    for (const sq of world.squadronsOnMap(camp.mapId)) {
-      const r = simulateSquadronDay(
+      synchronizeSquadronConversions(
         db,
         world,
-        operationalCamp,
-        sq.id,
-        newDate,
-        turn,
-        rng.fork(sq.id),
-        squadronNotes,
-        flownPilotIds,
-        unavailableAircraftIds
+        campaignId,
+        camp.mapId,
+        previousDate,
+        d,
+        turn
       );
-      if (sq.side === "allied") { alliedSorties += r.sorties; alliedLosses += r.losses; }
-      else { axisSorties += r.sorties; axisLosses += r.losses; }
+      const reconCamp = getCampaign(db, campaignId);
+      simulateDailyAiRecon(db, world, {
+        id: reconCamp.id,
+        mapId: reconCamp.mapId,
+        seed: reconCamp.seed,
+        aiReconSuccessChance: reconCamp.prefs.aiReconSuccessChance,
+        supplyAllied: reconCamp.supplyAllied,
+        supplyAxis: reconCamp.supplyAxis,
+        fuelAllied: reconCamp.fuelAllied,
+        fuelAxis: reconCamp.fuelAxis
+      }, d, turn);
+      const operationalCamp = getCampaign(db, campaignId);
+      applyHistoricalPilotTimeline(db, world, operationalCamp, d, turn, squadronNotes);
+      const dayRng = rngFor(camp.seed, turn, `world-${d}`);
+      const dayFlownPilotIds = new Set(playerUnavailablePilotIds);
+      let dayAlliedSorties = 0;
+      let dayAxisSorties = 0;
+      let dayAlliedLosses = 0;
+      let dayAxisLosses = 0;
+      for (const sq of world.squadronsOnMap(camp.mapId)) {
+        const result = simulateSquadronDay(
+          db,
+          world,
+          operationalCamp,
+          sq.id,
+          d,
+          turn,
+          dayRng.fork(sq.id),
+          squadronNotes,
+          dayFlownPilotIds,
+          unavailableAircraftIds
+        );
+        if (sq.side === "allied") {
+          dayAlliedSorties += result.sorties;
+          dayAlliedLosses += result.losses;
+        } else {
+          dayAxisSorties += result.sorties;
+          dayAxisLosses += result.losses;
+        }
+      }
+      dayFlownPilotIds.forEach((pilotId) => flownPilotIds.add(pilotId));
+      alliedSorties += dayAlliedSorties;
+      axisSorties += dayAxisSorties;
+      alliedLosses += dayAlliedLosses;
+      axisLosses += dayAxisLosses;
+
+      const dailyState = getCampaign(db, campaignId);
+      const alliedReadiness =
+        (dailyState.supplyAllied + dailyState.fuelAllied + dailyState.munitionsAllied) / 3 +
+        dailyState.logisticsMomentumAllied * 0.1;
+      const axisReadiness =
+        (dailyState.supplyAxis + dailyState.fuelAxis + dailyState.munitionsAxis) / 3 +
+        dailyState.logisticsMomentumAxis * 0.1;
+      const pressure =
+        (dayAlliedSorties - dayAxisSorties) * 0.02 +
+        (alliedReadiness - axisReadiness) * 0.4 +
+        dayRng.gauss() * 0.3;
+      frontShiftKm += Math.max(-2.5, Math.min(2.5, pressure));
+      previousDate = d;
     }
+
+    // Ground war pressure: accumulated daily sortie balance and supply nudge
+    // the dynamic front offset once after the final day has been simulated.
     const refreshed = getCampaign(db, campaignId);
-    const alliedReadiness =
-      (refreshed.supplyAllied + refreshed.fuelAllied + refreshed.munitionsAllied) / 3 +
-      refreshed.logisticsMomentumAllied * 0.1;
-    const axisReadiness =
-      (refreshed.supplyAxis + refreshed.fuelAxis + refreshed.munitionsAxis) / 3 +
-      refreshed.logisticsMomentumAxis * 0.1;
-    const pressure =
-      (alliedSorties - axisSorties) * 0.02 +
-      (alliedReadiness - axisReadiness) * 0.4 +
-      rng.gauss() * 0.3;
-    frontShiftKm += Math.max(-2.5, Math.min(2.5, pressure));
     const map = world.map(camp.mapId);
     // Toward-axis pressure moves the front deeper into axis territory.
     const shiftM = frontShiftKm * 1000 * map.axisDepthSignZ;
@@ -904,6 +1126,15 @@ export function resolveTurn(
       squadronNotes
     );
     deliverReplacements(db, world, logisticsCamp, newDate, rng.fork("deliveries"), squadronNotes);
+    synchronizeSquadronConversions(
+      db,
+      world,
+      campaignId,
+      camp.mapId,
+      newDate,
+      newDate,
+      turn
+    );
     checkPromotionsAndAwards(db, world, logisticsCamp, newDate, turn, headlines);
 
     // All living pilots recover only when they did not fly either the player

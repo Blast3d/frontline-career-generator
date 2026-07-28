@@ -5,6 +5,7 @@ import {
   ambientEnemyPatrolChance,
   bomberFormationSize,
   campaignBattleIntensity,
+  enemyFighterProbeChance,
   enemyPilotSkill,
   fighterPatrolPackage,
   frontBattleCount,
@@ -25,6 +26,7 @@ describe("mission preference effects", () => {
     expect(preview.objectiveResponseMax).toBeCloseTo(0.725);
     expect(preview.ambientEnemyPatrolChance).toBeCloseTo(0.675);
     expect(preview.homeAirfieldRaidChance).toBeCloseTo(0.1);
+    expect(preview.enemyFighterProbeChance).toBeCloseTo(0.15);
     expect(preview.friendlyPatrolCount).toBe(3);
     expect(preview.fighterAircraftPerGroup).toBe(2);
     expect(preview.maximumBomberFormation).toBe(6);
@@ -43,6 +45,11 @@ describe("mission preference effects", () => {
     expect(ambientEnemyPatrolChance(2)).toBe(1);
     expect(homeAirfieldRaidChance(-1)).toBe(0.05);
     expect(homeAirfieldRaidChance(2)).toBeCloseTo(0.15);
+    expect(enemyFighterProbeChance(0, -1)).toBeCloseTo(0.05);
+    expect(enemyFighterProbeChance(0.5, 0)).toBeCloseTo(0.15);
+    expect(enemyFighterProbeChance(1, 1)).toBeCloseTo(0.25);
+    expect(enemyFighterProbeChance(-1, -2)).toBeCloseTo(0.05);
+    expect(enemyFighterProbeChance(2, 2)).toBeCloseTo(0.25);
     expect(friendlyPatrolCount(0)).toBe(1);
     expect(friendlyPatrolCount(0.5)).toBe(3);
     expect(friendlyPatrolCount(1)).toBe(4);

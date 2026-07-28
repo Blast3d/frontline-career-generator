@@ -4,7 +4,7 @@ import { createCampaign } from "../src/core/campaign/create.js";
 import { Db } from "../src/core/db/database.js";
 import { loadDatasetPack, World } from "../src/core/data/loader.js";
 import { previewMissionText, generateMission, type MissionDraft } from "../src/core/mission/service.js";
-import { dist } from "../src/core/util/geo.js";
+import { dist, distToPolyline } from "../src/core/util/geo.js";
 
 const PACK_DIR = path.join(process.cwd(), "resources", "data", "base");
 
@@ -123,6 +123,32 @@ describe("mission objective triggers", () => {
         expect(dist(patrol[i], patrol[j])).toBeGreaterThan(1000);
       }
     }
+    const center = {
+      x: patrol.reduce((sum, waypoint) => sum + waypoint.x, 0) / patrol.length,
+      z: patrol.reduce((sum, waypoint) => sum + waypoint.z, 0) / patrol.length
+    };
+    const front = draft.plan.frontLine!;
+    const nearest = distToPolyline(center, front);
+    const frontA = front[nearest.seg];
+    const frontB = front[nearest.seg + 1];
+    const frontDx = frontB.x - frontA.x;
+    const frontDz = frontB.z - frontA.z;
+    const frontLength = Math.hypot(frontDx, frontDz);
+    const patrolLegs = patrol.map((waypoint, index) => {
+      const next = patrol[(index + 1) % patrol.length];
+      const dx = next.x - waypoint.x;
+      const dz = next.z - waypoint.z;
+      const length = Math.hypot(dx, dz);
+      return {
+        length,
+        alignment: Math.abs((dx * frontDx + dz * frontDz) / (length * frontLength))
+      };
+    });
+    expect(nearest.d).toBeGreaterThan(1000);
+    expect(nearest.d).toBeLessThan(11_000);
+    expect(patrolLegs.every((leg) => leg.length > 3500)).toBe(true);
+    expect(patrolLegs.filter((leg) => leg.length >= 20_000 && leg.alignment >= 0.9))
+      .toHaveLength(2);
 
     const text = previewMissionText(world, draft, "rheinland");
     const objectiveId = numericField(blocks(text, "MCU_TR_MissionObjective")[0], "Index");

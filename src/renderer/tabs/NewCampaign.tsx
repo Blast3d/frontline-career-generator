@@ -7,7 +7,16 @@ import { defaultUnitSystemForService, type UnitSystem } from "../../core/util/un
 const SERVICE_LABEL: Record<string, string> = { vvs: "VVS", usaaf: "USAAF", raf: "RAF", luftwaffe: "Luftwaffe" };
 
 interface Options {
-  maps: Array<{ id: string; name: string; start: string; end: string }>;
+  maps: Array<{
+    id: string;
+    name: string;
+    start: string;
+    end: string;
+    status: "active" | "planned";
+    selectable: boolean;
+    blockedReason?: string;
+    requiredContentPacks: string[];
+  }>;
   squadrons: Array<{
     id: string; name: string; code: string; side: string; role: string; service: string; mapId: string;
     aircraftTypeId: string; aircraftName: string;
@@ -43,7 +52,7 @@ export function NewCampaign() {
   useEffect(() => {
     void call<Options>("world.newCampaignOptions").then((o) => {
       setOpts(o);
-      const m = o.maps[0];
+      const m = o.maps.find((candidate) => candidate.selectable) ?? o.maps[0];
       if (m) { setMapId(m.id); }
     }).catch((e) => setErr((e as Error).message));
   }, []);
@@ -118,7 +127,11 @@ export function NewCampaign() {
         </label>
         <label className="f"><span>Theatre</span>
           <select value={mapId} onChange={(e) => setMapId(e.target.value)}>
-            {opts.maps.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.start} → {m.end})</option>)}
+            {opts.maps.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name} — {m.selectable ? `${m.start} → ${m.end}` : m.blockedReason ?? "Coming soon"}
+              </option>
+            ))}
           </select>
         </label>
         <label className="f"><span>Squadron</span>
@@ -168,9 +181,16 @@ export function NewCampaign() {
             </div>
           </label>
         </div>
-        {map && <p className="dim small">Campaign opens on {map.start}. The world advances every time you fly (or pass time).</p>}
+        {map && (
+          <p className="dim small">
+            {map.selectable
+              ? `Campaign opens on ${map.start}. The world advances every time you fly (or pass time).`
+              : map.blockedReason}
+          </p>
+        )}
         <div className="btnrow">
-          <button className="btn primary" onClick={create} disabled={busy || !squadronId}>Create Campaign</button>
+          <button className="btn primary" onClick={create}
+            disabled={busy || !squadronId || !map?.selectable}>Create Campaign</button>
         </div>
       </Panel>
       {campaigns.length > 0 && (

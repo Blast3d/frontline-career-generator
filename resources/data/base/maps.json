@@ -5,6 +5,9 @@
     "sizeX": 384000,
     "sizeZ": 460800,
     "guiMap": "rheinland-winter",
+    "requiredContentPacks": ["BOBP"],
+    "theaterProfile": "western",
+    "status": "active",
     "seasons": {
       "autumn": {
         "hmap": "graphics\\LANDSCAPE_Rheinland_au\\height.hini",
@@ -120,6 +123,9 @@
     "sizeX": 230400,
     "sizeZ": 358400,
     "guiMap": "stalingrad-1942",
+    "requiredContentPacks": ["BOS"],
+    "theaterProfile": "eastern",
+    "status": "active",
     "seasons": {
       "autumn": {
         "hmap": "graphics\\LANDSCAPE_Stalin_a\\height.hini",

@@ -44,6 +44,14 @@ export function formatSpeed(kph: number, units: UnitSystem): string {
   return `${Math.round(speedToDisplay(kph, units))} ${units === "imperial" ? "mph" : "km/h"}`;
 }
 
+export function formatClimbRate(metersPerSecond: number, units: UnitSystem): string {
+  if (units === "imperial") {
+    const feetPerMinute = Math.round(metersPerSecond * FEET_PER_METER * 60 / 50) * 50;
+    return `${feetPerMinute.toLocaleString("en-US")} ft/min`;
+  }
+  return `${metersPerSecond.toFixed(1)} m/s`;
+}
+
 export function formatTemperature(celsius: number, units: UnitSystem): string {
   const value = units === "imperial" ? celsius * 9 / 5 + 32 : celsius;
   return `${Math.round(value)}\u00b0${units === "imperial" ? "F" : "C"}`;

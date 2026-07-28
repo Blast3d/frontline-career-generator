@@ -71,11 +71,11 @@ describe("mission geography", () => {
     expect(draft.plan.target.x).toBe(site!.x);
     expect(draft.plan.target.y).toBe(site!.y);
     expect(draft.plan.target.z).toBe(site!.z);
-    expect(targets).toHaveLength(6);
+    expect(targets).toHaveLength(10);
     expect(targets.every((object) => object.y === site!.y)).toBe(true);
     expect(targets.filter((object) =>
       world.ds.vehicles.find((vehicle) => vehicle.id === object.vehicleTypeId)?.kind === "artillery"
-    )).toHaveLength(4);
+    )).toHaveLength(6);
   });
 
   it("targets a real opposing airfield for airfield strikes", async () => {

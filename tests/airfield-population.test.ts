@@ -4,8 +4,11 @@ import { createCampaign } from "../src/core/campaign/create.js";
 import { Db } from "../src/core/db/database.js";
 import { loadDatasetPack, World } from "../src/core/data/loader.js";
 import {
+  AIRFIELD_AO_ROUTE_RADIUS_M,
+  AIRFIELD_AO_TARGET_RADIUS_M,
   airfieldStaticBudget,
   buildAirfieldPopulations,
+  buildPreparedParkingSlots,
   PreparedParkingManager,
   type AirfieldOperationalState,
   type ParkingSize,
@@ -18,6 +21,7 @@ import {
 } from "../src/core/mission/airfieldGeometry.js";
 import { validatePlan } from "../src/core/mission/export/validate.js";
 import { generateMission, previewMissionText } from "../src/core/mission/service.js";
+import { dist, distToPolyline } from "../src/core/util/geo.js";
 
 const PACK_DIR = path.join(process.cwd(), "resources", "data", "base");
 const SIZE_RANK: Record<ParkingSize, number> = { small: 0, medium: 1, large: 2 };
@@ -86,8 +90,20 @@ describe("airfield population planning", () => {
     );
     const home = populations.find((field) => field.role === "home")!;
 
-    expect(populations.filter((field) => field.side === "allied")).toHaveLength(friendlyFields.length);
-    expect(populations.filter((field) => field.side === "axis")).toHaveLength(enemyFields.length);
+    expect(populations.filter((field) => field.side === "allied").length).toBeLessThan(friendlyFields.length);
+    expect(populations.filter((field) => field.side === "axis").length).toBeLessThan(enemyFields.length);
+    expect(populations.some((field) => field.side === "allied")).toBe(true);
+    const route = draft.plan.waypoints.map((waypoint) => ({ x: waypoint.x, z: waypoint.z }));
+    expect(populations.every((population) => {
+      if (
+        population.airfieldId === draft.plan.homeField.id ||
+        population.airfieldId === draft.plan.landingField?.id ||
+        population.airfieldId === draft.plan.target.siteId
+      ) return true;
+      const field = world.airfield(population.airfieldId);
+      return distToPolyline(field, route).d <= AIRFIELD_AO_ROUTE_RADIUS_M ||
+        dist(field, draft.plan.target) <= AIRFIELD_AO_TARGET_RADIUS_M;
+    })).toBe(true);
     expect(home.airfieldId).toBe("af_y29_asch");
     expect(home.staticAircraft).toHaveLength(home.staticBudget);
     expect(home.staticAircraft.length).toBeGreaterThanOrEqual(18);
@@ -107,6 +123,16 @@ describe("airfield population planning", () => {
       "searchlight"
     ]));
     expect(home.support.filter((item) => item.kind === "ammunition").length).toBeGreaterThanOrEqual(3);
+    expect(home.support.filter((item) => item.label.startsWith("defensive "))).toHaveLength(4);
+    const homeField = world.airfield(home.airfieldId);
+    const homeParking = homeField.parking!;
+    const generatedHomeSupport = home.support.filter((item) => !item.verifiedPlacement);
+    expect(Math.max(...generatedHomeSupport.map((item) =>
+      Math.hypot(item.x - homeParking.x, item.z - homeParking.z)
+    ))).toBeLessThan(720);
+    expect(Math.max(...home.staticAircraft.map((aircraft) =>
+      Math.hypot(aircraft.x - homeParking.x, aircraft.z - homeParking.z)
+    ))).toBeLessThanOrEqual(900);
 
     for (const population of populations) {
       const field = world.airfield(population.airfieldId);
@@ -138,6 +164,12 @@ describe("airfield population planning", () => {
       expect(defenses.filter((object) => object.defenseId === population.airfieldId)
         .every((object) => object.side === population.side)).toBe(true);
     }
+    expect(home.approachAaaPairs).toBe(3);
+    const homeDefenses = defenses.filter((object) => object.defenseId === home.airfieldId);
+    expect(homeDefenses).toHaveLength(6);
+    expect(homeDefenses.every((object) =>
+      Math.hypot(object.x - homeParking.x, object.z - homeParking.z) <= 450
+    )).toBe(true);
     expect(validatePlan(
       world,
       draft.plan,
@@ -146,8 +178,12 @@ describe("airfield population planning", () => {
       "imperial"
     ).filter((issue) => issue.level === "error")).toHaveLength(0);
     expect(draft.briefing).toContain("AIRFIELD OPERATIONS");
-    expect(draft.briefing).toContain("guns covering the landing approach");
-    expect(draft.briefing).toContain(`${enemyFields.length} populated enemy fields`);
+    expect(draft.briefing).toContain("guns defending the field perimeter");
+    const populatedEnemyFields = populations.filter((field) => field.side === "axis");
+    if (populatedEnemyFields.length) {
+      expect(draft.briefing).toContain(`${populatedEnemyFields.length} populated enemy fields`);
+      expect(draft.briefing).toContain("inside the mission AO");
+    }
     for (const population of populations.filter((field) => field.side === "axis")) {
       expect(population.staticAircraft.length).toBeGreaterThan(0);
       expect(population.staticAircraft.every((aircraft) =>
@@ -158,6 +194,25 @@ describe("airfield population planning", () => {
         item.asset.type === "block" &&
         item.asset.base === "static_opel"
       )).toBe(true);
+    }
+  });
+
+  it("compacts home apron slots without reducing runway or taxi clearance", () => {
+    const field = world.airfield("af_y29_asch");
+    const regular = buildPreparedParkingSlots(field);
+    const compact = buildPreparedParkingSlots(field, true);
+    const parking = field.parking!;
+    const maxApronDistance = (slots: PreparedParkingSlot[]) => Math.max(
+      ...slots
+        .filter((candidate) => candidate.source === "apron")
+        .map((candidate) => Math.hypot(candidate.x - parking.x, candidate.z - parking.z))
+    );
+
+    expect(maxApronDistance(compact)).toBeLessThan(maxApronDistance(regular) * 0.9);
+    for (const prepared of compact) {
+      const clearance = airfieldMovementClearance(field, prepared);
+      expect(clearance.runwayM).toBeGreaterThanOrEqual(RUNWAY_SCENERY_CLEARANCE_M);
+      expect(clearance.taxiM).toBeGreaterThanOrEqual(TAXI_SCENERY_CLEARANCE_M);
     }
   });
 
@@ -183,6 +238,7 @@ describe("airfield population planning", () => {
         friendlySide: "allied",
         homeFieldId: asch.id,
         landingFieldId: asch.id,
+        missionTarget: { x: asch.x + 20_000, z: asch.z },
         frontLine: closeFront,
         missionRoute: [asch, { x: asch.x + 20_000, z: asch.z }],
         airfieldDensity: 0.75,
@@ -213,6 +269,7 @@ describe("airfield population planning", () => {
       friendlySide: "allied",
       homeFieldId: asch.id,
       landingFieldId: "af_y32_ophoven",
+      missionTarget: world.airfield("af_y32_ophoven"),
       frontLine: world.frontLine("rheinland", "1944-12-15"),
       missionRoute: [asch, world.airfield("af_y32_ophoven")],
       airfieldDensity: 0.75,

@@ -30,6 +30,9 @@ export const MapDefSchema = z.object({
       seasonPrefix: z.string()
     })
   ),
+  requiredContentPacks: z.array(z.string()).default([]),
+  theaterProfile: z.enum(["eastern", "western"]).optional(),
+  status: z.enum(["active", "planned"]).default("active"),
   /** which map direction is deeper into axis territory: +1 => higher Z (east), -1 => lower Z (west) */
   axisDepthSignZ: z.number(),
   towns: z.array(z.object({ name: z.string(), x: z.number(), z: z.number() })).default([]),
@@ -94,6 +97,21 @@ export const StrategicLocationKindSchema = z.enum([
 ]);
 export type StrategicLocationKind = z.infer<typeof StrategicLocationKindSchema>;
 
+export const MissionTargetKindSchema = z.enum([
+  "patrol_zone", "enemy_aircraft", "friendly_flight", "ground_units", "artillery",
+  "airfield", "rail", "convoy", "bridge", "shipping", "recon_area", "front_sector", "ferry"
+]);
+export type MissionTargetKind = z.infer<typeof MissionTargetKindSchema>;
+
+export const MissionProfileKindSchema = z.enum([
+  "standard",
+  "strategic_intercept",
+  "airfield_defense",
+  "low_alt_cap",
+  "ground_hunt"
+]);
+export type MissionProfileKind = z.infer<typeof MissionProfileKindSchema>;
+
 export const StrategicLocationSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -130,8 +148,14 @@ export const AircraftTypeSchema = z.object({
   script: z.string(),
   model: z.string(),
   cruiseKph: z.number(),
+  /** Operational best-climb planning speed; this is distinct from cruise speed. */
+  bestClimbKph: z.number().positive().default(260),
+  /** Sustained climb performance in meters per second at mission weight. */
+  climbRateMps: z.number().positive().default(5),
   maxAltM: z.number(),
   contentPack: z.string().describe("e.g. BOS, BOM; checked against packs the user owns"),
+  /** AI-only types may support missions but can never be assigned to the player. */
+  control: z.enum(["flyable", "ai_only"]).default("flyable"),
   payloads: z.array(PayloadOptionSchema).min(1),
   availableFrom: z.string(),
   availableTo: z.string().optional()
@@ -146,6 +170,17 @@ export const SquadronDefSchema = z.object({
   side: SideSchema,
   role: RoleSchema,
   mapId: z.string(),
+  /** Ambient-only units are excluded from player campaign creation. */
+  playerSelectable: z.boolean().default(true),
+  /** False for historical abstractions that may inform the campaign but cannot be emitted as game objects. */
+  missionExportable: z.boolean().default(true),
+  /** Explicit capability for the off-screen daily intelligence simulation. */
+  aiReconCapability: z.object({
+    mode: z.enum(["native_camera", "offscreen_abstract"]),
+    from: z.string(),
+    to: z.string().optional(),
+    note: z.string()
+  }).optional(),
   /** ordered airfield ids by date — squadron relocates as the front moves */
   basing: z.array(z.object({ from: z.string(), airfieldId: z.string() })).min(1),
   aircraft: z.array(z.object({
@@ -246,10 +281,9 @@ export const MissionTemplateSchema = z.object({
   name: z.string(),
   /** which squadron roles may fly it, with selection weight */
   roles: z.record(z.number()),
-  targetKind: z.enum([
-    "patrol_zone", "enemy_aircraft", "friendly_flight", "ground_units", "artillery",
-    "airfield", "rail", "convoy", "bridge", "shipping", "recon_area", "front_sector", "ferry"
-  ]),
+  targetKind: MissionTargetKindSchema,
+  /** First-class route/package behavior beyond the broad target category. */
+  profileKind: MissionProfileKindSchema.default("standard"),
   minCeilingM: z.number().default(0),
   minVisibilityM: z.number().default(0),
   altitudeBandM: z.tuple([z.number(), z.number()]),
@@ -263,6 +297,19 @@ export const MissionTemplateSchema = z.object({
   historicalWeight: z.number().default(1)
 });
 export type MissionTemplate = z.infer<typeof MissionTemplateSchema>;
+
+export const TargetPreferenceSchema = z.object({
+  id: z.string(),
+  mapId: z.string(),
+  side: SideSchema,
+  from: z.string(),
+  to: z.string().optional(),
+  targetKind: MissionTargetKindSchema,
+  weight: z.number().positive(),
+  rationale: z.string().min(1),
+  note: z.string().optional()
+});
+export type TargetPreference = z.infer<typeof TargetPreferenceSchema>;
 
 export const NamePoolSchema = z.object({
   service: z.string(),
@@ -279,6 +326,8 @@ export const VehicleTypeSchema = z.object({
   script: z.string(),
   model: z.string(),
   contentPack: z.string().default("BOS"),
+  availableFrom: z.string().optional(),
+  availableTo: z.string().optional(),
   /** optional theater restriction: only spawn on these maps (omit = any map) */
   mapIds: z.array(z.string()).optional()
 });
@@ -299,6 +348,7 @@ export const DatasetSchema = z.object({
   awards: z.array(AwardSchema),
   aces: z.array(AceSchema),
   missionTemplates: z.array(MissionTemplateSchema),
+  targetPreferences: z.array(TargetPreferenceSchema).default([]),
   names: z.array(NamePoolSchema)
 });
 export type Dataset = z.infer<typeof DatasetSchema>;

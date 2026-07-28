@@ -14,17 +14,32 @@ import {
   deleteCampaign,
   playerReadiness
 } from "../src/core/campaign/state.js";
+import { shiftedCampaignFront } from "../src/core/campaign/frontline.js";
 import { passTime } from "../src/core/mission/service.js";
 import {
   generateMission, currentDraft, updateDraftPlan, refreshDraftPlan, crewOptions, exportDraft,
   missionPermissions, missionTemplateOptions,
-  findLogCandidates, loadLogSet, previewAar, importAar, previewMissionText
+  findLogCandidates, loadLogSet, previewAar, importAar, previewMissionText,
+  type MissionDraft
 } from "../src/core/mission/service.js";
 import { detectInstall, runDiagnostics, enableMissionLogging, logDirOf } from "../src/core/config/il2.js";
 import { parseStartupCfg } from "../src/core/config/startupcfg.js";
 import { exportCoopPackage } from "../src/core/mission/export/exporter.js";
 import type { ClaimInput } from "../src/core/claims/claims.js";
 import type { MissionPlan } from "../src/core/mission/plan.js";
+import {
+  DEFAULT_OWNED_PACKS,
+  plannedOwnedTheaters
+} from "../src/core/config/contentPacks.js";
+import {
+  ensureIntelBaseline,
+  getIntelPictureDto,
+  projectMissionPlanForPlayer,
+  type IntelSubjectDto
+} from "../src/core/campaign/intel.js";
+import { buildBriefing } from "../src/core/mission/brief.js";
+import type { Side } from "../src/core/data/types.js";
+import { pilotHistoryOf } from "../src/core/campaign/history.js";
 
 export interface AppConfig {
   il2Root: string | null;
@@ -35,7 +50,7 @@ export interface AppConfig {
 
 const DEFAULT_CONFIG: AppConfig = {
   il2Root: null,
-  ownedPacks: ["BOS", "BOBP", "BON"],
+  ownedPacks: [...DEFAULT_OWNED_PACKS],
   activeCampaignId: null,
   wizardDone: false
 };
@@ -87,6 +102,31 @@ export interface Dialogs {
 
 type Handler = (params: any) => Promise<unknown> | unknown;
 
+interface PlayerSquadronBoard {
+  friendly: boolean;
+  squadron: {
+    id: string;
+    name: string;
+    code: string;
+    side: string;
+    role: string;
+    service: string;
+  };
+  airfieldId: string | null;
+  airfieldName: string;
+  ready: number | null;
+  damaged: number | null;
+  repair: number | null;
+  destroyed: number | null;
+  activePilots: number | null;
+  morale: number | null;
+  tempo: number | null;
+  typeName: string;
+  strength: string;
+  aces: string;
+  intel: { confidence: number; source: string; ageDays: number | null };
+}
+
 export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string, params: unknown) => Promise<unknown> {
   const requireCampaign = (): string => {
     if (!ctx.config.activeCampaignId) throw new Error("No active campaign.");
@@ -95,6 +135,171 @@ export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string
   const requireRoot = (): string => {
     if (!ctx.config.il2Root) throw new Error("IL-2 folder is not configured. Open Settings → IL-2 install.");
     return ctx.config.il2Root;
+  };
+  const observerSide = (campaignId: string): Side => {
+    const persona = ctx.db.get(
+      `SELECT pl.squadron_id
+       FROM personas p JOIN pilots pl ON pl.id=p.pilot_id
+       WHERE p.campaign_id=? AND p.is_primary=1`,
+      [campaignId]
+    );
+    if (!persona) throw new Error("No primary pilot is assigned to this career.");
+    return ctx.world.squadron(String(persona.squadron_id)).side;
+  };
+  const ensureCampaignIntel = (campaignId: string): void => {
+    if (ensureIntelBaseline(ctx.db, ctx.world, campaignId)) ctx.db.save();
+  };
+  const projectDraft = (campaignId: string, draft: MissionDraft | null): MissionDraft | null => {
+    if (!draft) return null;
+    const camp = getCampaign(ctx.db, campaignId);
+    const plan = projectMissionPlanForPlayer(ctx.world, draft.plan);
+    const template = ctx.world.templates().find((candidate) => candidate.id === draft.templateId);
+    if (!template) throw new Error(`Mission template "${draft.templateId}" is missing.`);
+    return {
+      ...draft,
+      plan,
+      briefing: buildBriefing(
+        ctx.world,
+        plan,
+        template,
+        camp.prefs.unitSystem,
+        { maskUnconfirmedEnemyTruth: true }
+      )
+    };
+  };
+  const mergePlayerPlanEdits = (stored: MissionPlan, submitted: MissionPlan): void => {
+    const friendlySide = ctx.world.squadron(stored.squadronId).side;
+    stored.airStart = submitted.airStart;
+    stored.waypoints = structuredClone(submitted.waypoints);
+    stored.crew = structuredClone(submitted.crew);
+
+    const used = new Set<number>();
+    for (const submittedFlight of submitted.ambientFlights ?? []) {
+      if (submittedFlight.side !== friendlySide) continue;
+      const index = (stored.ambientFlights ?? []).findIndex((candidate, candidateIndex) =>
+        !used.has(candidateIndex) &&
+        candidate.side === friendlySide &&
+        (
+          submittedFlight.flightId
+            ? candidate.flightId === submittedFlight.flightId
+            : candidate.squadronId === submittedFlight.squadronId &&
+              candidate.purpose === submittedFlight.purpose
+        )
+      );
+      if (index < 0 || !stored.ambientFlights) continue;
+      used.add(index);
+      const target = stored.ambientFlights[index];
+      target.count = submittedFlight.count;
+      target.skill = submittedFlight.skill;
+      target.startDelaySec = submittedFlight.startDelaySec;
+      target.route = structuredClone(submittedFlight.route);
+    }
+  };
+  const projectBoards = (
+    campaignId: string,
+    subjects: IntelSubjectDto[]
+  ): PlayerSquadronBoard[] => {
+    const bySquadron = new Map(
+      subjects
+        .filter((subject) => subject.subjectType === "squadron")
+        .map((subject) => [subject.subjectId, subject])
+    );
+    return squadronBoards(ctx.db, ctx.world, campaignId).flatMap<PlayerSquadronBoard>((board) => {
+      const subject = bySquadron.get(board.squadronId);
+      if (!subject) return [];
+      if (subject.friendly) {
+        const destroyed = ctx.db.get(
+          "SELECT COUNT(*) AS n FROM aircraft WHERE campaign_id=? AND squadron_id=? AND status='destroyed'",
+          [campaignId, board.squadronId]
+        );
+        return [{
+          friendly: true,
+          squadron: {
+            id: board.squadronId,
+            name: board.name,
+            code: board.code,
+            side: board.side,
+            role: board.role,
+            service: board.service
+          },
+          airfieldId: subject.base.value?.id ?? null,
+          airfieldName: subject.base.display,
+          ready: board.ready,
+          damaged: board.damaged,
+          repair: board.repair,
+          destroyed: destroyed ? Number(destroyed.n) : 0,
+          activePilots: board.pilotsActive,
+          morale: board.morale,
+          tempo: board.tempo,
+          typeName: subject.aircraftType.display,
+          strength: subject.strength.display,
+          aces: subject.aces.display,
+          intel: {
+            confidence: subject.confidence,
+            source: subject.source,
+            ageDays: subject.ageDays
+          }
+        }];
+      }
+      return [{
+        friendly: false,
+        squadron: {
+          id: subject.identity.id,
+          name: subject.identity.name,
+          code: subject.identity.code ?? subject.identity.name,
+          side: board.side,
+          role: "?",
+          service: board.side
+        },
+        airfieldId: subject.base.value?.id ?? null,
+        airfieldName: subject.base.display,
+        ready: subject.strength.value,
+        damaged: null,
+        repair: null,
+        destroyed: null,
+        activePilots: null,
+        morale: null,
+        tempo: null,
+        typeName: subject.aircraftType.display,
+        strength: subject.strength.display,
+        aces: subject.aces.display,
+        intel: {
+          confidence: subject.confidence,
+          source: subject.source,
+          ageDays: subject.ageDays
+        }
+      }];
+    });
+  };
+  const campaignMap = (campaignId: string) => {
+    ensureCampaignIntel(campaignId);
+    const camp = getCampaign(ctx.db, campaignId);
+    const map = ctx.world.map(camp.mapId);
+    const picture = getIntelPictureDto(
+      ctx.db,
+      ctx.world,
+      campaignId,
+      observerSide(campaignId),
+      camp.currentDate
+    );
+    return {
+      map: {
+        id: map.id,
+        name: map.name,
+        sizeX: map.sizeX,
+        sizeZ: map.sizeZ,
+        towns: map.towns
+      },
+      front: shiftedCampaignFront(
+        ctx.world,
+        camp.mapId,
+        camp.currentDate,
+        camp.frontShiftM
+      ),
+      airfields: picture.subjects.filter((subject) => subject.subjectType === "airfield"),
+      squadrons: picture.subjects.filter((subject) => subject.subjectType === "squadron"),
+      draft: projectDraft(campaignId, currentDraft(ctx.db, campaignId))
+    };
   };
 
   const handlers: Record<string, Handler> = {
@@ -150,30 +355,73 @@ export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string
     },
 
     // --- world reference ----------------------------------------------------
-    "world.newCampaignOptions": () => ({
-      maps: ctx.world.ds.maps.map((m) => {
+    "world.newCampaignOptions": () => {
+      const datasetMaps = ctx.world.ds.maps.map((m) => {
         const dates = [
           ...ctx.world.ds.frontlines.filter((f) => f.mapId === m.id).flatMap((f) => f.lines.map((l) => l.from)),
           ...ctx.world.ds.events.filter((e) => !e.mapId || e.mapId === m.id).map((e) => e.date)
         ].sort();
-        return { id: m.id, name: m.name, start: dates[0] ?? "1942-11-01", end: dates[dates.length - 1] ?? dates[0] ?? "1943-02-01" };
-      }),
-      squadrons: ctx.world.ds.squadrons.map((s) => {
+        const missingPacks = m.requiredContentPacks.filter((pack) =>
+          !ctx.config.ownedPacks.includes(pack)
+        );
+        const selectable =
+          m.status === "active" &&
+          missingPacks.length === 0 &&
+          ctx.world.ds.squadrons.some((squadron) =>
+            squadron.mapId === m.id && squadron.playerSelectable
+          );
+        return {
+          id: m.id,
+          name: m.name,
+          start: dates[0] ?? "1942-11-01",
+          end: dates[dates.length - 1] ?? dates[0] ?? "1943-02-01",
+          requiredContentPacks: m.requiredContentPacks,
+          status: m.status,
+          selectable,
+          blockedReason: missingPacks.length
+            ? `Requires ${missingPacks.join(", ")}`
+            : selectable ? undefined : "Campaign data is not ready"
+        };
+      });
+      const plannedMaps = plannedOwnedTheaters(ctx.config.ownedPacks)
+        .filter((pack) => pack.mapId && !ctx.world.ds.maps.some((map) => map.id === pack.mapId))
+        .map((pack) => ({
+          id: pack.mapId!,
+          name: `${pack.mapName} — ${pack.label}`,
+          start: "Planned",
+          end: "",
+          requiredContentPacks: [pack.id],
+          status: "planned" as const,
+          selectable: false,
+          blockedReason: "Module selected; historical campaign data is coming later"
+        }));
+      const selectableMapIds = new Set(
+        datasetMaps.filter((map) => map.selectable).map((map) => map.id)
+      );
+      return {
+      maps: [...datasetMaps, ...plannedMaps],
+      squadrons: ctx.world.ds.squadrons.filter((s) =>
+        s.playerSelectable && selectableMapIds.has(s.mapId)
+      ).flatMap((s) => {
         const startDate = ctx.world.ds.frontlines
           .find((frontline) => frontline.mapId === s.mapId)
           ?.lines.map((line) => line.from).sort()[0] ?? s.aircraft[0].from;
-        const aircraftType = ctx.world.squadronAircraftType(s, startDate);
-        const activeNames = [...new Set(
-          ctx.world.squadronAircraftAllocations(s, startDate)
-            .map((entry) => ctx.world.aircraftType(entry.typeId).name)
-        )];
-        return {
+        const ownedTypes = ctx.world.squadronAircraftAllocations(s, startDate)
+          .map((entry) => ctx.world.aircraftType(entry.typeId))
+          .filter((type) =>
+            type.control === "flyable" && ctx.config.ownedPacks.includes(type.contentPack)
+          );
+        if (!ownedTypes.length) return [];
+        const aircraftType = ownedTypes[0];
+        const activeNames = [...new Set(ownedTypes.map((type) => type.name))];
+        return [{
           id: s.id, name: s.name, code: s.code, side: s.side, role: s.role, service: s.service, mapId: s.mapId,
           aircraftTypeId: aircraftType.id,
           aircraftName: activeNames.length > 1 ? `${aircraftType.name} / ${activeNames.filter((name) => name !== aircraftType.name).join(" / ")}` : aircraftType.name
-        };
+        }];
       })
-    }),
+    };
+    },
 
     // --- campaign -----------------------------------------------------------
     "campaign.create": (p: {
@@ -182,8 +430,30 @@ export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string
       mode?: "single" | "coop"; startDate?: string; prefs?: Partial<typeof DEFAULT_PREFS>;
     }) => {
       const sq = ctx.world.squadron(p.squadronId);
+      const map = ctx.world.map(p.mapId);
+      const missingMapPacks = map.requiredContentPacks.filter((pack) =>
+        !ctx.config.ownedPacks.includes(pack)
+      );
+      if (map.status !== "active" || missingMapPacks.length) {
+        throw new Error(
+          missingMapPacks.length
+            ? `${map.name} requires ${missingMapPacks.join(", ")} in Settings.`
+            : `${map.name} campaign data is not ready.`
+        );
+      }
+      if (!sq.playerSelectable) {
+        throw new Error(`${sq.name} is an AI-only operational unit.`);
+      }
       const dates = ctx.world.ds.frontlines.filter((f) => f.mapId === p.mapId).flatMap((f) => f.lines.map((l) => l.from)).sort();
       const startDate = p.startDate ?? dates[0] ?? "1942-11-01";
+      const hasOwnedFlyableAircraft = ctx.world.squadronAircraftAllocations(sq, startDate)
+        .map((allocation) => ctx.world.aircraftType(allocation.typeId))
+        .some((type) =>
+          type.control === "flyable" && ctx.config.ownedPacks.includes(type.contentPack)
+        );
+      if (!hasOwnedFlyableAircraft) {
+        throw new Error(`${sq.name} has no flyable aircraft from your selected content packs.`);
+      }
       const playerName = p.pilotName?.trim() ||
         generatePilotName(ctx.world, sq.service, new Rng(hashSeed(p.name, Date.now())));
       const input: CreateCampaignInput = {
@@ -201,7 +471,11 @@ export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string
       ctx.db.save();
       return id;
     },
-    "campaign.activate": (p: { id: string }) => { ctx.config.activeCampaignId = p.id; ctx.saveConfig(); },
+    "campaign.activate": (p: { id: string }) => {
+      ctx.config.activeCampaignId = p.id;
+      ensureCampaignIntel(p.id);
+      ctx.saveConfig();
+    },
     "campaign.delete": (p: { id: string }) => {
       const camp = getCampaign(ctx.db, p.id);
       const backupPath = ctx.db.backup(ctx.opts.backupDir, `pre-delete-${camp.name.replace(/\W+/g, "_")}`);
@@ -215,21 +489,16 @@ export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string
     },
     "campaign.dashboard": () => {
       const id = requireCampaign();
+      ensureCampaignIntel(id);
       const camp = getCampaign(ctx.db, id);
-      const boards = squadronBoards(ctx.db, ctx.world, id).map((b) => {
-        const sq = ctx.world.squadron(b.squadronId);
-        const destroyed = ctx.db.get(
-          "SELECT COUNT(*) AS n FROM aircraft WHERE campaign_id=? AND squadron_id=? AND status='destroyed'", [id, b.squadronId]
-        );
-        return {
-          squadron: { id: b.squadronId, name: b.name, code: b.code, side: b.side, role: b.role, service: b.service },
-          airfieldId: ctx.world.squadronAirfield(sq, camp.currentDate).id,
-          airfieldName: b.airfield,
-          ready: b.ready, damaged: b.damaged, repair: b.repair,
-          destroyed: destroyed ? Number(destroyed.n) : 0,
-          activePilots: b.pilotsActive, morale: b.morale, tempo: b.tempo, typeName: b.aircraftType
-        };
-      });
+      const picture = getIntelPictureDto(
+        ctx.db,
+        ctx.world,
+        id,
+        observerSide(id),
+        camp.currentDate
+      );
+      const boards = projectBoards(id, picture.subjects);
       const events = ctx.db.all("SELECT * FROM events WHERE campaign_id=? ORDER BY rowid DESC LIMIT 12", [id]);
       const persona = ctx.db.get(
         "SELECT pl.* FROM personas p JOIN pilots pl ON pl.id=p.pilot_id WHERE p.campaign_id=? AND p.is_primary=1", [id]
@@ -244,7 +513,7 @@ export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string
             [id, readiness.squadronId]
           )
         : [];
-      const draft = currentDraft(ctx.db, id);
+      const draft = projectDraft(id, currentDraft(ctx.db, id));
       return {
         camp,
         boards,
@@ -256,7 +525,7 @@ export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string
         draft
       };
     },
-    "campaign.prefs": (p: { prefs: typeof DEFAULT_PREFS }) => {
+    "campaign.prefs": (p: { prefs: unknown }) => {
       const id = requireCampaign();
       savePrefs(ctx.db, id, p.prefs);
       const draft = currentDraft(ctx.db, id);
@@ -267,11 +536,21 @@ export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string
     },
     "campaign.roster": (p: { squadronId?: string }) => {
       const id = requireCampaign();
-      return pilotsOf(ctx.db, id, p?.squadronId);
+      const friendlySide = observerSide(id);
+      return pilotsOf(ctx.db, id, p?.squadronId)
+        .filter((pilot) => ctx.world.squadron(pilot.squadronId).side === friendlySide)
+        .map((pilot) => ({
+          ...pilot,
+          history: pilotHistoryOf(ctx.db, id, pilot.id)
+        }));
     },
     "campaign.aircraft": (p: { squadronId?: string }) => {
       const id = requireCampaign();
-      return aircraftOf(ctx.db, id, p?.squadronId);
+      const friendlySide = observerSide(id);
+      return aircraftOf(ctx.db, id, p?.squadronId)
+        .filter((aircraft) =>
+          ctx.world.squadron(aircraft.squadronId).side === friendlySide
+        );
     },
     "campaign.journal": () => {
       const id = requireCampaign();
@@ -306,32 +585,35 @@ export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string
       ctx.db.save();
       return pid;
     },
-    "campaign.frontline": () => {
+    "campaign.intel": () => {
       const id = requireCampaign();
+      ensureCampaignIntel(id);
       const camp = getCampaign(ctx.db, id);
-      const map = ctx.world.map(camp.mapId);
-      const front = ctx.world.frontLine(camp.mapId, camp.currentDate).map((pt) => ({ x: pt.x, z: pt.z + camp.frontShiftM }));
-      return {
-        map: { id: map.id, name: map.name, sizeX: map.sizeX, sizeZ: map.sizeZ, towns: map.towns },
-        front,
-        airfields: ctx.world.ds.airfields.filter((a) => a.mapId === camp.mapId),
-        squadrons: ctx.world.squadronsOnMap(camp.mapId).map((sq) => ({
-          id: sq.id, code: sq.code, side: sq.side,
-          airfieldId: ctx.world.squadronAirfield(sq, camp.currentDate).id
-        }))
-      };
+      return getIntelPictureDto(
+        ctx.db,
+        ctx.world,
+        id,
+        observerSide(id),
+        camp.currentDate
+      );
     },
+    "campaign.map": () => campaignMap(requireCampaign()),
+    "campaign.frontline": () => campaignMap(requireCampaign()),
 
     // --- mission workflow ---------------------------------------------------
     "mission.generate": (p: { requestedTemplateId?: string }) => {
       const id = requireCampaign();
       const d = generateMission(ctx.db, ctx.world, id, {
-        requestedTemplateId: p?.requestedTemplateId
+        requestedTemplateId: p?.requestedTemplateId,
+        ownedPacks: ctx.config.ownedPacks
       });
       ctx.db.save();
-      return d;
+      return projectDraft(id, d);
     },
-    "mission.current": () => currentDraft(ctx.db, requireCampaign()),
+    "mission.current": () => {
+      const id = requireCampaign();
+      return projectDraft(id, currentDraft(ctx.db, id));
+    },
     "mission.templates": () => {
       const id = requireCampaign();
       return missionTemplateOptions(ctx.db, ctx.world, id);
@@ -344,16 +626,24 @@ export function createRouter(ctx: AppContext, dialogs: Dialogs): (method: string
     },
     "mission.updatePlan": (p: { missionId: string; plan: MissionPlan }) => {
       const id = requireCampaign();
-      const d = updateDraftPlan(ctx.db, ctx.world, id, p.missionId, (plan) => Object.assign(plan, p.plan));
+      const d = updateDraftPlan(
+        ctx.db,
+        ctx.world,
+        id,
+        p.missionId,
+        (plan) => mergePlayerPlanEdits(plan, p.plan)
+      );
       ctx.db.save();
-      return d;
+      return projectDraft(id, d);
     },
     "mission.previewText": () => {
       const id = requireCampaign();
       const camp = getCampaign(ctx.db, id);
       const d = currentDraft(ctx.db, id);
       if (!d) throw new Error("No mission draft.");
-      return previewMissionText(ctx.world, d, camp.mapId).slice(0, 20000);
+      const projected = projectDraft(id, d);
+      if (!projected) throw new Error("No mission draft.");
+      return previewMissionText(ctx.world, projected, camp.mapId).slice(0, 20000);
     },
     "mission.export": (p: { missionId: string }) => {
       const id = requireCampaign();

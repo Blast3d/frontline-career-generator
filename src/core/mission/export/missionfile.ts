@@ -4,6 +4,7 @@ import type { MissionPlan } from "../plan.js";
 import { toMissionDate, seasonOf } from "../../util/dates.js";
 import { dir, dist } from "../../util/geo.js";
 import { clearsAirfieldMovement, type GroundPoint } from "../airfieldGeometry.js";
+import { theaterProfileForMap } from "../../config/theaterProfiles.js";
 
 /** Writes IL-2 Great Battles source mission text (.Mission). The exporter favors a
  *  conservative, editor-shaped air-start mission: ASCII object names, CRLF line
@@ -261,6 +262,25 @@ function clearAirfieldPosition(
   return undefined;
 }
 
+function clearHomeServicePosition(
+  field: Airfield,
+  occupied: GroundPoint[],
+  radiusM: number
+): GroundPoint | undefined {
+  const forwardOffsets = [-80, -140, -20, 60, 120];
+  const lateralOffsets = [110, -110, 150, -150, 190, -190, 230, -230, 270, -270];
+  for (const rightM of lateralOffsets) {
+    for (const forwardM of forwardOffsets) {
+      const candidate = offsetAt(field, field.heading, forwardM, rightM);
+      if (dist(field, candidate) > radiusM - 20) continue;
+      if (!clearsAirfieldMovement(field, candidate)) continue;
+      if (occupied.some((point) => dist(point, candidate) < 35)) continue;
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
 function blockAsset(baseName: string): { model: string; script: string } {
   return {
     model: `graphics\\blocks\\${baseName}.mgm`,
@@ -276,6 +296,7 @@ function routeIconLabel(
   const labels: Record<MissionPlan["waypoints"][number]["action"], string> = {
     start: "START",
     climb: "CLIMB",
+    hold: "RALLY HOLD",
     ingress: "IP",
     target: "OBJECTIVE",
     patrol: "PATROL",
@@ -313,6 +334,34 @@ export function buildMissionFile(
   const sq = world.squadron(plan.squadronId);
   const landingField = plan.landingField ?? plan.homeField;
   const ids = new Ids();
+  const groundElevation = (groundObject: MissionPlan["groundObjects"][number]): number | undefined =>
+    groundObject.y ??
+    (
+      groundObject.role === "target" || groundObject.role === "aaa"
+        ? plan.target.y
+        : undefined
+    ) ??
+    options.groundHeightAt?.(groundObject.x, groundObject.z);
+  const primaryGroundObjectIds = new Map<number, {
+    vehicleIdx: number;
+    entityIdx: number;
+    groundY: number;
+  }>();
+  plan.groundObjects.forEach((groundObject, index) => {
+    if (
+      groundObject.role !== "target" ||
+      !world.ds.vehicles.some((candidate) => candidate.id === groundObject.vehicleTypeId)
+    ) {
+      return;
+    }
+    const groundY = groundElevation(groundObject);
+    if (groundY === undefined) return;
+    primaryGroundObjectIds.set(index, {
+      vehicleIdx: ids.take(),
+      entityIdx: ids.take(),
+      groundY
+    });
+  });
   const lc: string[] = [];
   const lcId = (text: string): number => {
     lc.push(ascii(text.replace(/[\r\n]+/g, " ")));
@@ -431,7 +480,8 @@ export function buildMissionFile(
     : sq.service === "luftwaffe"
       ? "static_opel_fuel"
       : "static_gmc-cckw-fuel";
-  const fallbackHangarBase = mapId === "stalingrad" ? "arf_hangars_3" : "arf_eu_lufthangar";
+  const airfieldAssets = theaterProfileForMap(map).airfield;
+  const fallbackHangarBase = airfieldAssets.primaryHangar;
   const fallbackStaticPlaneSlots = [
     { forwardM: 15, rightM: -34, headingDelta: 1 },
     { forwardM: 15, rightM: 34, headingDelta: -1 },
@@ -771,7 +821,7 @@ export function buildMissionFile(
       : [
         { base: fallbackHangarBase, forwardM: -245, rightM: -125, headingDelta: 180 },
         {
-          base: mapId === "stalingrad" ? "arf_hangars_3" : "arf_hangarbox",
+          base: airfieldAssets.secondaryHangar,
           forwardM: -245,
           rightM: 125,
           headingDelta: 180
@@ -862,22 +912,25 @@ export function buildMissionFile(
   const plannedServicePosition = populationByAirfield
     .get(homeData.id)
     ?.support.find((item) => item.kind === "fuel" && item.label === "fuel truck");
-  const servicePosition = plannedServicePosition ?? clearAirfieldPosition(
+  const occupiedHomePositions = occupiedByAirfield.get(homeData.id) ?? [];
+  const servicePosition = clearHomeServicePosition(
+    homeData,
+    occupiedHomePositions,
+    fieldService.radiusM
+  ) ?? plannedServicePosition ?? clearAirfieldPosition(
       homeData,
       homeParking,
       45,
       125,
-      occupiedByAirfield.get(homeData.id) ?? [],
+      occupiedHomePositions,
       60
     );
   const serviceTrucks = world.vehiclesFor(sq.side, "truck", mapId);
-  const preferredServiceTruckId = sq.service === "usaaf"
-    ? "us_cckw"
-    : sq.service === "vvs"
-      ? "gaz_aa"
-      : "opel_blitz";
-  const serviceTruck = serviceTrucks.find((candidate) => candidate.id === preferredServiceTruckId)
-    ?? serviceTrucks[0];
+  const preferredServiceTruckIds = theaterProfileForMap(map).convoy[sq.side].trucks;
+  const serviceTruck =
+    serviceTrucks.find((candidate) => candidate.id === plan.serviceVehicleTypeId) ??
+    serviceTrucks.find((candidate) => preferredServiceTruckIds.includes(candidate.id)) ??
+    serviceTrucks[0];
   if (serviceTruck && servicePosition) {
     const serviceVehicleIdx = ids.take();
     const serviceEntityIdx = ids.take();
@@ -914,10 +967,10 @@ export function buildMissionFile(
         ["RehealFriendlies", fieldService.rehealAvailable ? 1 : 0],
         ["RearmFriendlies", fieldService.rearmAvailable ? 1 : 0],
         ["RefuelFriendlies", fieldService.refuelAvailable ? 1 : 0],
-        ["RepairTime", fieldService.repairTimeSec],
-        ["RehealTime", fieldService.rehealTimeSec],
-        ["RearmTime", fieldService.rearmTimeSec],
-        ["RefuelTime", fieldService.refuelTimeSec],
+        ["RepairTime", fieldService.repairAvailable ? 1 : 0],
+        ["RehealTime", fieldService.rehealAvailable ? 1 : 0],
+        ["RearmTime", fieldService.rearmAvailable ? 1 : 0],
+        ["RefuelTime", fieldService.refuelAvailable ? 1 : 0],
         ["MaintenanceRadius", fieldService.radiusM],
         ["TCode", q("")],
         ["TCodeColor", q("")]
@@ -943,9 +996,9 @@ export function buildMissionFile(
         ["LCName", lcId(fieldService.label)],
         ["LCDesc", lcId(fieldService.description)],
         ["IconId", MAP_ICON_WAYPOINT],
-        ["RColor", 0],
-        ["GColor", 160],
-        ["BColor", 0],
+        ["RColor", 40],
+        ["GColor", 255],
+        ["BColor", 40],
         ["LineType", 0]
       ], [`Coalitions = [${sq.side === "allied" ? 1 : 2}];`])
     );
@@ -1019,26 +1072,66 @@ export function buildMissionFile(
   const leaderEnt = flightEntities[0];
   const routeWps = plan.waypoints.slice(1);
   const wpIdx: number[] = routeWps.map(() => ids.take());
+  const playerApproachRouteIndex = plan.waypoints.length - 2;
+  const playerLandingRouteIndex = plan.waypoints.length - 1;
+  const hasPlayerRecoveryRoute =
+    playerApproachRouteIndex > 1 &&
+    plan.waypoints[playerApproachRouteIndex]?.label.startsWith("Approach ") &&
+    plan.waypoints[playerLandingRouteIndex]?.action === "land";
+  const playerRecoveryActivationRouteIndex = playerApproachRouteIndex - 1;
+  const playerAiRecoveries = hasPlayerRecoveryRoute
+    ? plan.crew.flatMap((slot, index) => slot.isPlayerSeat
+        ? []
+        : [{
+            entityIdx: flightEntities[index],
+            label: slot.marking,
+            checkZoneIdx: ids.take(),
+            deactivateIdx: ids.take(),
+            forceCompleteIdx: ids.take(),
+            redirectTimerIdx: ids.take(),
+            approachIdx: ids.take(),
+            landIdx: ids.take()
+          }])
+    : [];
   const playerCoverCommandIdx = plan.playerCover ? ids.take() : undefined;
   const playerCoverForceCompleteIdx = plan.playerCover ? ids.take() : undefined;
   const playerCoverTimerIdx = plan.playerCover ? ids.take() : undefined;
+  const playerCoverTimerDeactivateIdx = plan.playerCover ? ids.take() : undefined;
+  const playerCoverResumeWaypointIdx = plan.playerCover
+    ? wpIdx[plan.playerCover.resumeWaypointIndex - 1]
+    : undefined;
   const objectiveIdx = ids.take();
   const groundObjectiveKinds = new Set([
     "ground_units", "convoy", "artillery", "rail", "bridge", "shipping", "airfield"
   ]);
-  const enemyAircraftCount = plan.enemyFlights.reduce((sum, flight) => sum + flight.count, 0);
+  const objectiveFlightIds = new Set(plan.airObjectiveFlightIds ?? []);
+  const objectivePackageFlights = (plan.ambientFlights ?? []).filter((flight) =>
+    flight.flightId !== undefined && objectiveFlightIds.has(flight.flightId)
+  );
+  const enemyAircraftCount =
+    plan.enemyFlights.reduce((sum, flight) => sum + flight.count, 0) +
+    objectivePackageFlights.reduce((sum, flight) => sum + flight.count, 0);
   const airCombatObjective = enemyAircraftCount > 0 &&
-    ["enemy_aircraft", "patrol_zone", "front_sector"].includes(plan.target.kind);
+    (
+      ["enemy_aircraft", "patrol_zone", "front_sector"].includes(plan.target.kind) ||
+      objectivePackageFlights.length > 0
+    );
   const targetGroundObjectCount = plan.groundObjects.filter((object) => object.role === "target").length;
   const groundCombatObjective = targetGroundObjectCount > 0 && groundObjectiveKinds.has(plan.target.kind);
+  const objectivePockets = plan.objectivePockets ?? [];
   const requiredAirKills = airCombatObjective
     ? Math.max(1, Math.ceil(enemyAircraftCount * (plan.target.kind === "enemy_aircraft" ? 0.67 : 0.5)))
     : 0;
   const requiredGroundKills = groundCombatObjective
-    ? Math.max(1, Math.ceil(targetGroundObjectCount * 0.6))
+    ? objectivePockets.length
+      ? objectivePockets.length
+      : Math.max(1, Math.ceil(targetGroundObjectCount * 0.6))
     : 0;
   const airObjectiveCounterIdx = airCombatObjective ? ids.take() : null;
   const groundObjectiveCounterIdx = groundCombatObjective ? ids.take() : null;
+  const pocketCounterIdxById = new Map(
+    objectivePockets.map((pocket) => [pocket.id, ids.take()] as const)
+  );
   const launchMessageIdx = ids.take();
   const ingressMessageIdx = ids.take();
   const successMessageIdx = ids.take();
@@ -1071,6 +1164,9 @@ export function buildMissionFile(
       targets.splice(0, targets.length, playerCoverCommandIdx, playerCoverTimerIdx);
     }
     if (i === ingressWaypoint) targets.push(ingressMessageIdx);
+    if (fullRouteIndex === playerRecoveryActivationRouteIndex) {
+      targets.push(...playerAiRecoveries.map((recovery) => recovery.checkZoneIdx));
+    }
     if (
       !airCombatObjective &&
       !groundCombatObjective &&
@@ -1094,6 +1190,84 @@ export function buildMissionFile(
     );
   });
 
+  if (playerAiRecoveries.length) {
+    const approach = plan.waypoints[playerApproachRouteIndex];
+    const landing = plan.waypoints[playerLandingRouteIndex];
+    playerAiRecoveries.forEach((recovery) => {
+      parts.push(
+        block("MCU_CheckZone", [
+          ["Index", recovery.checkZoneIdx],
+          ["Name", q(`Player AI ${recovery.label} home-field guard`)],
+          ["Desc", q("")],
+          ["Targets", idList([
+            recovery.deactivateIdx,
+            recovery.forceCompleteIdx,
+            recovery.redirectTimerIdx
+          ])],
+          ["Objects", `[${recovery.entityIdx}]`],
+          ["XPos", landingField.x], ["YPos", landingField.y ?? 0], ["ZPos", landingField.z],
+          ["XOri", 0], ["YOri", landingField.heading], ["ZOri", 0],
+          ["Zone", 10_000],
+          ["Closer", 1],
+          ["Cylinder", 1]
+        ]),
+        block("MCU_Deactivate", [
+          ["Index", recovery.deactivateIdx],
+          ["Name", q(`Player AI ${recovery.label} close home-field guard`)],
+          ["Desc", q("")],
+          ["Targets", `[${recovery.checkZoneIdx}]`],
+          ["Objects", "[]"],
+          ["XPos", landingField.x], ["YPos", landingField.y ?? 0], ["ZPos", landingField.z],
+          ["XOri", 0], ["YOri", landingField.heading], ["ZOri", 0]
+        ]),
+        block("MCU_CMD_ForceComplete", [
+          ["Index", recovery.forceCompleteIdx],
+          ["Name", q(`Player AI ${recovery.label} stop combat near home`)],
+          ["Desc", q("")],
+          ["Targets", "[]"],
+          ["Objects", `[${recovery.entityIdx}]`],
+          ["XPos", landingField.x], ["YPos", landingField.y ?? 0], ["ZPos", landingField.z],
+          ["XOri", 0], ["YOri", landingField.heading], ["ZOri", 0],
+          ["Priority", 2],
+          ["EmergencyOrdnanceDrop", 0]
+        ]),
+        block("MCU_Timer", [
+          ["Index", recovery.redirectTimerIdx],
+          ["Name", q(`Player AI ${recovery.label} recovery redirect`)],
+          ["Desc", q("")],
+          ["Targets", `[${recovery.approachIdx}]`],
+          ["Objects", "[]"],
+          ["XPos", landingField.x], ["YPos", landingField.y ?? 0], ["ZPos", landingField.z],
+          ["XOri", 0], ["YOri", landingField.heading], ["ZOri", 0],
+          ["Time", 2],
+          ["Random", 100]
+        ]),
+        block("MCU_Waypoint", [
+          ["Index", recovery.approachIdx],
+          ["Name", q(`Player AI ${recovery.label} landing approach`)],
+          ["Desc", q("")],
+          ["Targets", `[${recovery.landIdx}]`],
+          ["Objects", `[${recovery.entityIdx}]`],
+          ["XPos", approach.x], ["YPos", approach.altM], ["ZPos", approach.z],
+          ["XOri", 0], ["YOri", landingField.heading], ["ZOri", 0],
+          ["Area", 3000],
+          ["Speed", Math.round(approach.speedKph)],
+          ["Priority", 0]
+        ]),
+        block("MCU_CMD_Land", [
+          ["Index", recovery.landIdx],
+          ["Name", q(`Player AI ${recovery.label} land`)],
+          ["Desc", q("")],
+          ["Targets", "[]"],
+          ["Objects", `[${recovery.entityIdx}]`],
+          ["XPos", landingField.x], ["YPos", landingField.y ?? landing.altM], ["ZPos", landingField.z],
+          ["XOri", 0], ["YOri", landingField.heading], ["ZOri", 0],
+          ["Priority", 1]
+        ])
+      );
+    });
+  }
+
   parts.push(
     block("MCU_Timer", [
       ["Index", startTimerIdx], ["Name", q("Route start")], ["Desc", q("")],
@@ -1113,8 +1287,15 @@ export function buildMissionFile(
     (last, waypoint, index) => waypoint.action === "target" || waypoint.action === "patrol" ? index : last,
     mapObjectiveWaypoint
   );
+  const escortRendezvousFlight = plan.ambientFlights?.find((flight) =>
+    flight.purpose === "friendly_strike" && flight.rendezvousHold
+  );
   plan.waypoints.forEach((wp, i) => {
     const next = i < plan.waypoints.length - 1 ? `[${iconIdx[i + 1]}]` : "[]";
+    const isEscortRendezvous =
+      escortRendezvousFlight?.rendezvousHold !== undefined &&
+      plan.playerCover?.targetFlightId === escortRendezvousFlight.flightId &&
+      i === plan.playerCover?.startWaypointIndex;
     const iconId = wp.action === "land"
       ? MAP_ICON_LAND
       : (i === mapObjectiveWaypoint ? MAP_ICON_OBJECTIVE : MAP_ICON_WAYPOINT);
@@ -1127,12 +1308,16 @@ export function buildMissionFile(
         ["XPos", wp.x], ["YPos", wp.altM], ["ZPos", wp.z],
         ["XOri", 0], ["YOri", 0], ["ZOri", 0],
         ["Enabled", 1],
-        ["LCName", lcId(routeIconLabel(wp, i, landingField.name))],
-        ["LCDesc", lcId(routeIconDescription(wp, plan.waypoints[i + 1]))],
+        ["LCName", lcId(isEscortRendezvous
+          ? `ESCORT RENDEZVOUS | ${escortRendezvousFlight.count} AIRCRAFT HOLDING`
+          : routeIconLabel(wp, i, landingField.name))],
+        ["LCDesc", lcId(isEscortRendezvous
+          ? "Rally with the friendly strike here. It will depart when your flight comes within 5 km."
+          : routeIconDescription(wp, plan.waypoints[i + 1]))],
         ["IconId", iconId],
-        ["RColor", 0],
-        ["GColor", 0],
-        ["BColor", 10],
+        ["RColor", isEscortRendezvous ? 45 : 0],
+        ["GColor", isEscortRendezvous ? 200 : 0],
+        ["BColor", isEscortRendezvous ? 120 : 10],
         ["LineType", lineType]
       ], [`Coalitions = [${sq.side === "allied" ? 1 : 2}];`])
     );
@@ -1261,12 +1446,24 @@ export function buildMissionFile(
         group,
         { r: 45, g: 150, b: 255 }
       );
-    } else if (group.purpose === "friendly_strike") {
+    } else if (
+      group.purpose === "friendly_strike" ||
+      group.purpose === "friendly_bombing_raid"
+    ) {
       pushActivityIcon(
-        `FRIENDLY STRIKE TARGET | ${group.count} AIRCRAFT`,
-        "The escorted friendly strike formation is assigned to attack this objective.",
+        `${group.purpose === "friendly_bombing_raid" ? "FRIENDLY BOMBER SUPPORT" : "FRIENDLY STRIKE TARGET"} | ${group.count} AIRCRAFT`,
+        group.purpose === "friendly_bombing_raid"
+          ? "A friendly medium-bomber formation is assigned to attack this objective."
+          : "The escorted friendly strike formation is assigned to attack this objective.",
         group,
         { r: 45, g: 180, b: 120 }
+      );
+    } else if (group.purpose === "enemy_fighter_probe") {
+      pushActivityIcon(
+        `ENEMY FIGHTER PROBE | ${group.count} AIRCRAFT`,
+        "Enemy fighters are reported penetrating friendly airspace near an operational field.",
+        group,
+        { r: 255, g: 65, b: 55 }
       );
     } else if (
       group.purpose === "enemy_fighter_sortie" ||
@@ -1313,6 +1510,14 @@ export function buildMissionFile(
       `Ground fighting, tracer fire, and front-line flak around ${engagementId}.`,
       position,
       { r: 245, g: 155, b: 35 }
+    );
+  }
+  for (const pocket of plan.objectivePockets ?? []) {
+    pushActivityIcon(
+      `${pocket.label.toUpperCase()} | DESTROY ${pocket.killThreshold} OF ${pocket.targetCount}`,
+      "This assault pocket must meet its own destruction threshold before the overall objective can complete.",
+      pocket,
+      { r: 220, g: 105, b: 45 }
     );
   }
   for (const objects of convoyGroups.values()) {
@@ -1510,6 +1715,7 @@ export function buildMissionFile(
     );
   });
 
+  const playerFlightEntityIds = flightEntities;
   const ambientLeaderByFlightId = new Map<string, number>();
   (plan.ambientFlights ?? []).forEach((flight, flightIndex) => {
     if (flight.route.length < 2 || flight.count < 1) return;
@@ -1528,14 +1734,45 @@ export function buildMissionFile(
     const flightEntities: number[] = [];
     const usesBombEgressSequence =
       flight.attack.mode === "ground" &&
-      (flight.purpose === "enemy_bombing_raid" || flight.purpose === "friendly_strike");
+      (
+        flight.purpose === "enemy_bombing_raid" ||
+        flight.purpose === "friendly_bombing_raid" ||
+        flight.purpose === "friendly_strike"
+      );
+    const attackPocket = (plan.objectivePockets ?? [])
+      .filter((pocket) => dist(pocket, flight.attack) <= flight.attack.radiusM)
+      .sort((a, b) => dist(a, flight.attack) - dist(b, flight.attack))[0];
+    const attackTargetEntityIds =
+      flight.attack.mode === "ground" && flight.side === sq.side
+        ? [...primaryGroundObjectIds.entries()].flatMap(([objectIndex, allocated]) => {
+            const target = plan.groundObjects[objectIndex];
+            const insideFootprint = dist(target, flight.attack) <= flight.attack.radiusM;
+            const insidePocket = !attackPocket ||
+              target.objectivePocketId === attackPocket.id;
+            return insideFootprint && insidePocket ? [allocated.entityIdx] : [];
+          })
+        : [];
+    const releasesPlayerCover =
+      flight.flightId !== undefined &&
+      flight.flightId === plan.playerCover?.targetFlightId &&
+      playerCoverForceCompleteIdx !== undefined &&
+      playerCoverTimerDeactivateIdx !== undefined &&
+      playerCoverResumeWaypointIdx !== undefined
+        ? [
+            playerCoverTimerDeactivateIdx,
+            playerCoverForceCompleteIdx,
+            playerCoverResumeWaypointIdx
+          ]
+        : [];
     const bingoBombsCounterIdx = usesBombEgressSequence ? ids.take() : undefined;
     const takeoffCommandIdx = groundField ? ids.take() : undefined;
     const firstGroundWaypointIdx = groundField ? ids.take() : undefined;
     const purposeName: Record<typeof flight.purpose, string> = {
       friendly_patrol: "Friendly patrol",
       friendly_strike: "Friendly strike",
+      friendly_bombing_raid: "Friendly bombing raid",
       enemy_fighter_sortie: "Independent fighter sortie",
+      enemy_fighter_probe: "Enemy fighter probe",
       enemy_scramble: "Airfield alert scramble",
       enemy_bombing_raid: "Bombing raid",
       enemy_bomber_escort: "Bomber escort"
@@ -1550,7 +1787,9 @@ export function buildMissionFile(
       const offsetBack = groundField
         ? formationRow * 55
         : formationRow * (
-            flight.purpose === "enemy_bombing_raid" || flight.purpose === "friendly_strike"
+            flight.purpose === "enemy_bombing_raid" ||
+            flight.purpose === "friendly_bombing_raid" ||
+            flight.purpose === "friendly_strike"
               ? 180
               : 150
           );
@@ -1560,7 +1799,9 @@ export function buildMissionFile(
             groundField
               ? 12
               : formationRow * (
-                  flight.purpose === "enemy_bombing_raid" || flight.purpose === "friendly_strike"
+                  flight.purpose === "enemy_bombing_raid" ||
+                  flight.purpose === "friendly_bombing_raid" ||
+                  flight.purpose === "friendly_strike"
                     ? 220
                     : 180
                 )
@@ -1591,7 +1832,7 @@ export function buildMissionFile(
           ["DamageReport", 50], ["DamageThreshold", 1],
           ["PayloadId", payload.id],
           ["WMMask", payload.wmMask],
-          ["AiRTBDecision", 1],
+          ["AiRTBDecision", usesBombEgressSequence ? 0 : 1],
           ["DeleteAfterDeath", 1],
           ["Spotter", -1],
           ["Fuel", 0.7],
@@ -1605,6 +1846,11 @@ export function buildMissionFile(
           ["XOri", 0], ["YOri", heading], ["ZOri", 0],
           ["Enabled", 1], ["MisObjID", planeIdx]
         ], [
+          ...(flight.flightId !== undefined &&
+            objectiveFlightIds.has(flight.flightId) &&
+            airObjectiveCounterIdx !== null
+            ? onKilled(airObjectiveCounterIdx)
+            : []),
           ...(bingoBombsCounterIdx === undefined
             ? []
             : onEvents([{ type: 9, targetId: bingoBombsCounterIdx }])),
@@ -1626,6 +1872,7 @@ export function buildMissionFile(
       ? ambientLeaderByFlightId.get(flight.coverTargetFlightId)
       : undefined;
     const isCoverFlight = coverTargetEntity !== undefined;
+    const usesPatrolEgressSequence = !isCoverFlight && flight.attack.mode === "air";
     const formationIdx = ids.take();
     const attackAreaIdx = isCoverFlight ? undefined : ids.take();
     const routeWaypoints = flight.route.slice(1);
@@ -1650,13 +1897,49 @@ export function buildMissionFile(
     const bombTimeoutDeactivateIdx = usesBombEgressSequence ? ids.take() : undefined;
     const bombCounterDeactivateIdx = usesBombEgressSequence ? ids.take() : undefined;
     const bombForceCompleteIdx = usesBombEgressSequence ? ids.take() : undefined;
+    const patrolTimeoutTimerIdx = usesPatrolEgressSequence ? ids.take() : undefined;
+    const patrolExitTimerIdx = usesPatrolEgressSequence ? ids.take() : undefined;
+    const patrolAttackDeactivateIdx = usesPatrolEgressSequence ? ids.take() : undefined;
+    const patrolForceCompleteIdx = usesPatrolEgressSequence ? ids.take() : undefined;
+    const rendezvousHold = flight.rendezvousHold;
+    const holdWaypointIds = rendezvousHold?.route.map(() => ids.take()) ?? [];
+    const holdCheckZoneIdx = rendezvousHold ? ids.take() : undefined;
+    const holdTimeoutIdx = rendezvousHold ? ids.take() : undefined;
+    const holdDeactivateIdx = rendezvousHold ? ids.take() : undefined;
+    const holdForceCompleteIdx = rendezvousHold ? ids.take() : undefined;
+    const holdReleaseDelayIdx = rendezvousHold ? ids.take() : undefined;
+    const holdFlareCount = rendezvousHold
+      ? Math.max(1, Math.floor((rendezvousHold.timeoutSec - 1) / rendezvousHold.flareIntervalSec))
+      : 0;
+    const holdFlareTimerIds = Array.from({ length: holdFlareCount }, () => ids.take());
+    const holdFlareCommandIds = Array.from({ length: holdFlareCount }, () => ids.take());
+    const recoveryField = flight.recovery
+      ? world.ds.airfields.find((candidate) => candidate.id === flight.recovery!.airfieldId)
+      : undefined;
+    const recoveryCheckZoneIdx = recoveryField ? ids.take() : undefined;
+    const recoveryDeactivateIdx = recoveryField ? ids.take() : undefined;
+    const recoveryForceCompleteIdx = recoveryField ? ids.take() : undefined;
+    const recoveryRedirectTimerIdx = recoveryField ? ids.take() : undefined;
+    const stagedRendezvous =
+      rendezvousHold?.holdEntryRouteIndex !== undefined &&
+      rendezvousHold.releaseRouteIndex !== undefined;
     const coverUntilRouteIndex = Math.max(
       2,
       Math.min(flight.route.length - 1, flight.coverUntilRouteIndex ?? flight.attack.routeIndex + 1)
     );
     const coverEgressWaypointIdx = waypointIds[coverUntilRouteIndex - 1] ?? deleteIdx;
     const attackContinuation = waypointIds[flight.attack.routeIndex] ?? deleteIdx;
-    if (proximityCheckZoneIdx !== undefined) {
+    if (
+      rendezvousHold &&
+      holdCheckZoneIdx !== undefined &&
+      holdTimeoutIdx !== undefined
+    ) {
+      beginTargets.push(startTimerIdx);
+      if (!stagedRendezvous) {
+        beginTargets.push(holdCheckZoneIdx, holdTimeoutIdx);
+        if (holdFlareTimerIds[0] !== undefined) beginTargets.push(holdFlareTimerIds[0]);
+      }
+    } else if (proximityCheckZoneIdx !== undefined) {
       beginTargets.push(proximityCheckZoneIdx);
     } else {
       beginTargets.push(startTimerIdx);
@@ -1675,17 +1958,50 @@ export function buildMissionFile(
               ? [waypointIds[i + 1]]
               : [deleteIdx];
       } else {
-        targets = routeIndex === flight.attack.routeIndex
+        targets = stagedRendezvous &&
+          routeIndex === rendezvousHold!.holdEntryRouteIndex
+          ? [
+              holdWaypointIds[0],
+              holdCheckZoneIdx!,
+              holdTimeoutIdx!,
+              ...(holdFlareTimerIds[0] === undefined ? [] : [holdFlareTimerIds[0]])
+            ]
+          : routeIndex === flight.attack.routeIndex
           ? [
               attackAreaIdx!,
-              ...(bombTimeoutTimerIdx === undefined ? [] : [bombTimeoutTimerIdx])
+              ...(bombTimeoutTimerIdx === undefined ? [] : [bombTimeoutTimerIdx]),
+              ...(patrolTimeoutTimerIdx === undefined ? [] : [patrolTimeoutTimerIdx])
             ]
           : i < waypointIds.length - 1
             ? [waypointIds[i + 1]]
             : [deleteIdx];
       }
-      parts.push(
-        block("MCU_Waypoint", [
+      if (
+        flight.recovery &&
+        recoveryCheckZoneIdx !== undefined &&
+        routeIndex === flight.recovery.guardRouteIndex
+      ) {
+        targets.push(recoveryCheckZoneIdx);
+      }
+      if (
+        flight.recovery &&
+        recoveryField &&
+        routeIndex === flight.recovery.landingRouteIndex
+      ) {
+        parts.push(
+          block("MCU_CMD_Land", [
+            ["Index", waypointIds[i]],
+            ["Name", q(`${purposeName[flight.purpose]} land at ${recoveryField.name}`)],
+            ["Desc", q("")],
+            ["Targets", "[]"],
+            ["Objects", `[${flightEntities[0]}]`],
+            ["XPos", recoveryField.x], ["YPos", recoveryField.y], ["ZPos", recoveryField.z],
+            ["XOri", 0], ["YOri", recoveryField.heading], ["ZOri", 0],
+            ["Priority", 1]
+          ])
+        );
+      } else {
+        parts.push(block("MCU_Waypoint", [
           ["Index", waypointIds[i]],
           ["Name", q(`${purposeName[flight.purpose]} route ${i + 1}`)],
           ["Desc", q("")],
@@ -1696,9 +2012,147 @@ export function buildMissionFile(
           ["Area", flight.attack.mode === "ground" ? 1200 : 1800],
           ["Speed", Math.round(waypoint.speedKph)],
           ["Priority", 1]
+        ]));
+      }
+    });
+
+    if (
+      rendezvousHold &&
+      holdWaypointIds.length &&
+      holdCheckZoneIdx !== undefined &&
+      holdTimeoutIdx !== undefined &&
+      holdDeactivateIdx !== undefined &&
+      holdForceCompleteIdx !== undefined &&
+      holdReleaseDelayIdx !== undefined
+    ) {
+      const releaseTargets = [holdDeactivateIdx, holdForceCompleteIdx, holdReleaseDelayIdx];
+      const playerCoalition = sq.side === "allied" ? 1 : 2;
+      rendezvousHold.route.forEach((waypoint, index) => {
+        const nextWaypointIdx = holdWaypointIds[(index + 1) % holdWaypointIds.length];
+        parts.push(
+          block("MCU_Waypoint", [
+            ["Index", holdWaypointIds[index]],
+            ["Name", q(`Friendly strike rendezvous hold ${index + 1}`)],
+            ["Desc", q("")],
+            ["Targets", `[${nextWaypointIdx}]`],
+            ["Objects", `[${flightEntities[0]}]`],
+            ["XPos", waypoint.x], ["YPos", waypoint.altM], ["ZPos", waypoint.z],
+            ["XOri", 0], ["YOri", 0], ["ZOri", 0],
+            ["Area", 750],
+            ["Speed", Math.round(waypoint.speedKph)],
+            ["Priority", 1]
+          ])
+        );
+      });
+      parts.push(
+        block("MCU_CheckZone", [
+          ["Index", holdCheckZoneIdx],
+          ["Name", q("Escort flight approaching rendezvous")],
+          ["Desc", q("")],
+          ["Targets", idList(releaseTargets)],
+          ["Objects", idList(playerFlightEntityIds)],
+          ["XPos", rendezvousHold.center.x],
+          ["YPos", rendezvousHold.route[0]?.altM ?? start.altM],
+          ["ZPos", rendezvousHold.center.z],
+          ["XOri", 0], ["YOri", 0], ["ZOri", 0],
+          ["Zone", rendezvousHold.releaseRadiusM],
+          ["Closer", 1],
+          ["Cylinder", 1]
+        ], [`PlaneCoalitions = [${playerCoalition}];`]),
+        block("MCU_Timer", [
+          ["Index", holdTimeoutIdx],
+          ["Name", q("Friendly strike rendezvous timeout")],
+          ["Desc", q("")],
+          ["Targets", idList(releaseTargets)],
+          ["Objects", "[]"],
+          ["XPos", rendezvousHold.center.x],
+          ["YPos", rendezvousHold.route[0]?.altM ?? start.altM],
+          ["ZPos", rendezvousHold.center.z],
+          ["XOri", 0], ["YOri", 0], ["ZOri", 0],
+          ["Time", rendezvousHold.timeoutSec],
+          ["Random", 100]
+        ]),
+        block("MCU_Deactivate", [
+          ["Index", holdDeactivateIdx],
+          ["Name", q("Close friendly strike rendezvous hold")],
+          ["Desc", q("")],
+          ["Targets", idList([
+            holdCheckZoneIdx,
+            holdTimeoutIdx,
+            ...holdWaypointIds,
+            ...holdFlareTimerIds
+          ])],
+          ["Objects", "[]"],
+          ["XPos", rendezvousHold.center.x],
+          ["YPos", rendezvousHold.route[0]?.altM ?? start.altM],
+          ["ZPos", rendezvousHold.center.z],
+          ["XOri", 0], ["YOri", 0], ["ZOri", 0]
+        ]),
+        block("MCU_CMD_ForceComplete", [
+          ["Index", holdForceCompleteIdx],
+          ["Name", q("Friendly strike leave rendezvous hold")],
+          ["Desc", q("")],
+          ["Targets", "[]"],
+          ["Objects", `[${flightEntities[0]}]`],
+          ["XPos", rendezvousHold.center.x],
+          ["YPos", rendezvousHold.route[0]?.altM ?? start.altM],
+          ["ZPos", rendezvousHold.center.z],
+          ["XOri", 0], ["YOri", 0], ["ZOri", 0],
+          ["Priority", 2],
+          ["EmergencyOrdnanceDrop", 0]
+        ]),
+        block("MCU_Timer", [
+          ["Index", holdReleaseDelayIdx],
+          ["Name", q("Friendly strike depart rendezvous")],
+          ["Desc", q("")],
+          ["Targets", (() => {
+            const releaseRouteIndex = stagedRendezvous
+              ? rendezvousHold.releaseRouteIndex!
+              : 1;
+            const releaseWaypointIdx = waypointIds[releaseRouteIndex - 1];
+            return releaseWaypointIdx === undefined ? "[]" : `[${releaseWaypointIdx}]`;
+          })()],
+          ["Objects", "[]"],
+          ["XPos", rendezvousHold.center.x],
+          ["YPos", rendezvousHold.route[0]?.altM ?? start.altM],
+          ["ZPos", rendezvousHold.center.z],
+          ["XOri", 0], ["YOri", 0], ["ZOri", 0],
+          ["Time", 2],
+          ["Random", 100]
         ])
       );
-    });
+      holdFlareTimerIds.forEach((timerIdx, index) => {
+        const commandIdx = holdFlareCommandIds[index];
+        const nextTimerIdx = holdFlareTimerIds[index + 1];
+        const position = rendezvousHold.route[index % rendezvousHold.route.length];
+        parts.push(
+          block("MCU_Timer", [
+            ["Index", timerIdx],
+            ["Name", q(`Friendly strike signal flare timer ${index + 1}`)],
+            ["Desc", q("")],
+            ["Targets", idList([
+              commandIdx,
+              ...(nextTimerIdx === undefined ? [] : [nextTimerIdx])
+            ])],
+            ["Objects", "[]"],
+            ["XPos", position.x], ["YPos", position.altM], ["ZPos", position.z],
+            ["XOri", 0], ["YOri", 0], ["ZOri", 0],
+            ["Time", rendezvousHold.flareIntervalSec],
+            ["Random", 100]
+          ]),
+          block("MCU_CMD_Flare", [
+            ["Index", commandIdx],
+            ["Name", q(`Friendly strike green signal flare ${index + 1}`)],
+            ["Desc", q("")],
+            ["Targets", "[]"],
+            ["Objects", `[${flightEntities[0]}]`],
+            ["XPos", position.x], ["YPos", position.altM], ["ZPos", position.z],
+            ["XOri", 0], ["YOri", 0], ["ZOri", 0],
+            ["Color", 1]
+          ])
+        );
+      });
+    }
 
     parts.push(
       block("MCU_CMD_Formation", [
@@ -1776,15 +2230,16 @@ export function buildMissionFile(
         ["Index", attackAreaIdx],
         ["Name", q(flight.attack.mode === "ground" ? "Bomb assigned area" : "Patrol assigned airspace")],
         ["Desc", q("")],
-        ["Targets", usesBombEgressSequence ? "[]" : `[${attackContinuation}]`],
+        // AttackArea Targets are attack-target entity links, never command-output links.
+        ["Targets", idList(attackTargetEntityIds)],
         ["Objects", `[${flightEntities[0]}]`],
         ["XPos", flight.attack.x],
         ["YPos", flight.attack.y ?? start.altM],
         ["ZPos", flight.attack.z],
         ["XOri", 0], ["YOri", heading], ["ZOri", 0],
-        ["AttackGround", flight.attack.mode === "ground" ? 1 : 0],
+        ["AttackGround", 0],
         ["AttackAir", flight.attack.mode === "air" ? 1 : 0],
-        ["AttackGTargets", 0],
+        ["AttackGTargets", flight.attack.mode === "ground" ? 1 : 0],
         ["AttackArea", flight.attack.radiusM],
         ["Time", flight.attack.durationSec],
         ["Priority", 1]
@@ -1838,7 +2293,8 @@ export function buildMissionFile(
             bombTimeoutDeactivateIdx,
             bombCounterDeactivateIdx,
             bombForceCompleteIdx,
-            attackContinuation
+            attackContinuation,
+            ...releasesPlayerCover
           ])],
           ["Objects", "[]"],
           ["XPos", flight.attack.x],
@@ -1897,6 +2353,149 @@ export function buildMissionFile(
       );
     }
     if (
+      usesPatrolEgressSequence &&
+      attackAreaIdx !== undefined &&
+      patrolTimeoutTimerIdx !== undefined &&
+      patrolExitTimerIdx !== undefined &&
+      patrolAttackDeactivateIdx !== undefined &&
+      patrolForceCompleteIdx !== undefined
+    ) {
+      parts.push(
+        block("MCU_Timer", [
+          ["Index", patrolTimeoutTimerIdx],
+          ["Name", q("Patrol time limit")],
+          ["Desc", q("")],
+          ["Targets", `[${patrolExitTimerIdx}]`],
+          ["Objects", "[]"],
+          ["XPos", flight.attack.x],
+          ["YPos", flight.attack.y ?? start.altM],
+          ["ZPos", flight.attack.z],
+          ["XOri", 0], ["YOri", heading], ["ZOri", 0],
+          ["Time", flight.attack.durationSec],
+          ["Random", 100]
+        ]),
+        block("MCU_Timer", [
+          ["Index", patrolExitTimerIdx],
+          ["Name", q("Patrol break orbit and egress")],
+          ["Desc", q("")],
+          ["Targets", idList([
+            patrolAttackDeactivateIdx,
+            patrolForceCompleteIdx,
+            attackContinuation
+          ])],
+          ["Objects", "[]"],
+          ["XPos", flight.attack.x],
+          ["YPos", flight.attack.y ?? start.altM],
+          ["ZPos", flight.attack.z],
+          ["XOri", 0], ["YOri", heading], ["ZOri", 0],
+          ["Time", 2],
+          ["Random", 100]
+        ]),
+        block("MCU_Deactivate", [
+          ["Index", patrolAttackDeactivateIdx],
+          ["Name", q("Deactivate completed patrol area")],
+          ["Desc", q("")],
+          ["Targets", `[${attackAreaIdx}]`],
+          ["Objects", "[]"],
+          ["XPos", flight.attack.x],
+          ["YPos", flight.attack.y ?? start.altM],
+          ["ZPos", flight.attack.z],
+          ["XOri", 0], ["YOri", heading], ["ZOri", 0]
+        ]),
+        block("MCU_CMD_ForceComplete", [
+          ["Index", patrolForceCompleteIdx],
+          ["Name", q("Patrol command complete")],
+          ["Desc", q("")],
+          ["Targets", "[]"],
+          ["Objects", `[${flightEntities[0]}]`],
+          ["XPos", flight.attack.x],
+          ["YPos", flight.attack.y ?? start.altM],
+          ["ZPos", flight.attack.z],
+          ["XOri", 0], ["YOri", heading], ["ZOri", 0],
+          ["Priority", 2],
+          ["EmergencyOrdnanceDrop", 0]
+        ])
+      );
+    }
+    if (
+      flight.recovery &&
+      recoveryField &&
+      recoveryCheckZoneIdx !== undefined &&
+      recoveryDeactivateIdx !== undefined &&
+      recoveryForceCompleteIdx !== undefined &&
+      recoveryRedirectTimerIdx !== undefined
+    ) {
+      const approachWaypointIdx = waypointIds[flight.recovery.approachRouteIndex - 1];
+      if (approachWaypointIdx !== undefined) {
+        parts.push(
+          block("MCU_CheckZone", [
+            ["Index", recoveryCheckZoneIdx],
+            ["Name", q(`${purposeName[flight.purpose]} stop attacking near home`)],
+            ["Desc", q("")],
+            ["Targets", idList([
+              recoveryDeactivateIdx,
+              recoveryForceCompleteIdx,
+              recoveryRedirectTimerIdx
+            ])],
+            ["Objects", `[${flightEntities[0]}]`],
+            ["XPos", recoveryField.x], ["YPos", recoveryField.y], ["ZPos", recoveryField.z],
+            ["XOri", 0], ["YOri", recoveryField.heading], ["ZOri", 0],
+            ["Zone", flight.recovery.guardRadiusM],
+            ["Closer", 1],
+            ["Cylinder", 1]
+          ]),
+          block("MCU_Deactivate", [
+            ["Index", recoveryDeactivateIdx],
+            ["Name", q(`${purposeName[flight.purpose]} close home-field guard`)],
+            ["Desc", q("")],
+            ["Targets", idList([
+              recoveryCheckZoneIdx,
+              ...(attackAreaIdx === undefined ? [] : [attackAreaIdx]),
+              ...(bingoBombsCounterIdx === undefined ? [] : [bingoBombsCounterIdx]),
+              ...(bombExitTimerIdx === undefined ? [] : [bombExitTimerIdx]),
+              ...(bombTimeoutTimerIdx === undefined ? [] : [bombTimeoutTimerIdx]),
+              ...(patrolExitTimerIdx === undefined ? [] : [patrolExitTimerIdx]),
+              ...(patrolTimeoutTimerIdx === undefined ? [] : [patrolTimeoutTimerIdx]),
+              ...(coverStopTimerIdx === undefined ? [] : [coverStopTimerIdx]),
+              ...(holdTimeoutIdx === undefined ? [] : [holdTimeoutIdx]),
+              ...holdFlareTimerIds,
+              ...(
+                flight.flightId === plan.playerCover?.targetFlightId &&
+                playerCoverTimerIdx !== undefined
+                  ? [playerCoverTimerIdx]
+                  : []
+              )
+            ])],
+            ["Objects", "[]"],
+            ["XPos", recoveryField.x], ["YPos", recoveryField.y], ["ZPos", recoveryField.z],
+            ["XOri", 0], ["YOri", recoveryField.heading], ["ZOri", 0]
+          ]),
+          block("MCU_CMD_ForceComplete", [
+            ["Index", recoveryForceCompleteIdx],
+            ["Name", q(`${purposeName[flight.purpose]} force recovery near home`)],
+            ["Desc", q("")],
+            ["Targets", "[]"],
+            ["Objects", `[${flightEntities[0]}]`],
+            ["XPos", recoveryField.x], ["YPos", recoveryField.y], ["ZPos", recoveryField.z],
+            ["XOri", 0], ["YOri", recoveryField.heading], ["ZOri", 0],
+            ["Priority", 2],
+            ["EmergencyOrdnanceDrop", 0]
+          ]),
+          block("MCU_Timer", [
+            ["Index", recoveryRedirectTimerIdx],
+            ["Name", q(`${purposeName[flight.purpose]} home approach redirect`)],
+            ["Desc", q("")],
+            ["Targets", `[${approachWaypointIdx}]`],
+            ["Objects", "[]"],
+            ["XPos", recoveryField.x], ["YPos", recoveryField.y], ["ZPos", recoveryField.z],
+            ["XOri", 0], ["YOri", recoveryField.heading], ["ZOri", 0],
+            ["Time", 2],
+            ["Random", 100]
+          ])
+        );
+      }
+    }
+    if (
       isCoverFlight &&
       coverIdx !== undefined &&
       forceCompleteIdx !== undefined &&
@@ -1948,6 +2547,8 @@ export function buildMissionFile(
           formationDelayTimerIdx,
           ...(proximityDeactivateIdx === undefined ? [] : [proximityDeactivateIdx])
         ]
+      : rendezvousHold && holdWaypointIds[0] !== undefined
+      ? [formationIdx, holdWaypointIds[0]]
       : [formationIdx, waypointIds[0]];
     parts.push(
       block("MCU_Timer", [
@@ -1979,14 +2580,25 @@ export function buildMissionFile(
     plan.playerCover &&
     playerCoverCommandIdx !== undefined &&
     playerCoverForceCompleteIdx !== undefined &&
-    playerCoverTimerIdx !== undefined
+    playerCoverTimerIdx !== undefined &&
+    playerCoverTimerDeactivateIdx !== undefined
   ) {
     const coverTargetEntity = ambientLeaderByFlightId.get(plan.playerCover.targetFlightId);
     const coverPoint = plan.waypoints[plan.playerCover.startWaypointIndex];
     const resumePoint = plan.waypoints[plan.playerCover.resumeWaypointIndex];
-    const resumeWaypointIdx = wpIdx[plan.playerCover.resumeWaypointIndex - 1];
-    if (coverTargetEntity && coverPoint && resumePoint && resumeWaypointIdx) {
-      parts.push(
+    const resumeWaypointIdx = playerCoverResumeWaypointIdx;
+    if (
+      coverTargetEntity === undefined ||
+      !coverPoint ||
+      !resumePoint ||
+      resumeWaypointIdx === undefined
+    ) {
+      throw new Error(
+        `Player cover export references could not resolve flight "${plan.playerCover.targetFlightId}" ` +
+        `or its route waypoints.`
+      );
+    }
+    parts.push(
         block("MCU_CMD_Cover", [
           ["Index", playerCoverCommandIdx],
           ["Name", q("Player flight cover friendly strike")],
@@ -2019,9 +2631,17 @@ export function buildMissionFile(
           ["XOri", 0], ["YOri", 0], ["ZOri", 0],
           ["Time", Math.max(60, plan.playerCover.durationSec)],
           ["Random", 100]
+        ]),
+        block("MCU_Deactivate", [
+          ["Index", playerCoverTimerDeactivateIdx],
+          ["Name", q("Deactivate friendly strike cover duration")],
+          ["Desc", q("")],
+          ["Targets", `[${playerCoverTimerIdx}]`],
+          ["Objects", "[]"],
+          ["XPos", resumePoint.x], ["YPos", resumePoint.altM], ["ZPos", resumePoint.z],
+          ["XOri", 0], ["YOri", 0], ["ZOri", 0]
         ])
-      );
-    }
+    );
   }
 
   const aaaEntities: number[] = [];
@@ -2034,13 +2654,14 @@ export function buildMissionFile(
     groundObject: MissionPlan["groundObjects"][number];
     isAaa: boolean;
   }> = [];
-  for (const groundObject of plan.groundObjects) {
+  for (const [groundObjectIndex, groundObject] of plan.groundObjects.entries()) {
     const vehicle = world.ds.vehicles.find((candidate) => candidate.id === groundObject.vehicleTypeId);
-    const groundY = groundObject.y ?? options.groundHeightAt?.(groundObject.x, groundObject.z);
+    const allocatedPrimary = primaryGroundObjectIds.get(groundObjectIndex);
+    const groundY = allocatedPrimary?.groundY ?? groundElevation(groundObject);
     if (!vehicle || groundY === undefined) continue;
 
-    const vehicleIdx = ids.take();
-    const entityIdx = ids.take();
+    const vehicleIdx = allocatedPrimary?.vehicleIdx ?? ids.take();
+    const entityIdx = allocatedPrimary?.entityIdx ?? ids.take();
     const objectCountry = groundObject.side === sq.side ? country : opposingCountry;
     const isAmbientCombat = groundObject.role === "ambient_combat";
     const isAirfieldDefense = groundObject.role === "airfield_defense";
@@ -2048,6 +2669,11 @@ export function buildMissionFile(
     const isAmbientConvoy = groundObject.role === "ambient_convoy";
     const isConvoyAaa = isAmbientConvoy && vehicle.kind === "aaa";
     const persistsAfterDeath = isAmbientCombat || isAirfieldDefense || isFrontlineAaa || isAmbientConvoy;
+    const groundKillCounterIdx = groundObject.role !== "target"
+      ? null
+      : groundObject.objectivePocketId
+        ? pocketCounterIdxById.get(groundObject.objectivePocketId) ?? null
+        : groundObjectiveCounterIdx;
     if (groundObject.role === "aaa") aaaEntities.push(entityIdx);
     if (isAirfieldDefense && groundObject.defenseId) {
       const entities = airfieldDefenseEntities.get(groundObject.defenseId) ?? [];
@@ -2070,7 +2696,10 @@ export function buildMissionFile(
     }
     parts.push(
       block("Vehicle", [
-        ["Name", q(`${vehicle.name} ${groundObject.role}`)],
+        ["Name", q(
+          `${vehicle.name} ${groundObject.role}` +
+          `${groundObject.objectivePocketId ? ` ${groundObject.objectivePocketId}` : ""}`
+        )],
         ["Index", vehicleIdx],
         ["LinkTrId", entityIdx],
         ["XPos", groundObject.x], ["YPos", groundY], ["ZPos", groundObject.z],
@@ -2118,7 +2747,7 @@ export function buildMissionFile(
         ["XOri", 0], ["YOri", groundObject.headingDeg], ["ZOri", 0],
         ["Enabled", 1],
         ["MisObjID", vehicleIdx]
-      ], onKilled(groundObject.role === "target" ? groundObjectiveCounterIdx : null))
+      ], onKilled(groundKillCounterIdx))
     );
   }
 
@@ -2511,10 +3140,29 @@ export function buildMissionFile(
   }
 
   if (groundObjectiveCounterIdx !== null) {
+    for (const pocket of objectivePockets) {
+      const pocketCounterIdx = pocketCounterIdxById.get(pocket.id);
+      if (pocketCounterIdx === undefined) continue;
+      parts.push(
+        block("MCU_Counter", [
+          ["Index", pocketCounterIdx],
+          ["Name", q(`${pocket.label}: destroy ${pocket.killThreshold} targets`)],
+          ["Desc", q("")],
+          ["Targets", `[${groundObjectiveCounterIdx}]`],
+          ["Objects", "[]"],
+          ["XPos", pocket.x], ["YPos", pocket.y], ["ZPos", pocket.z],
+          ["XOri", 0], ["YOri", 0], ["ZOri", 0],
+          ["Counter", pocket.killThreshold],
+          ["Dropcount", 0]
+        ])
+      );
+    }
     parts.push(
       block("MCU_Counter", [
         ["Index", groundObjectiveCounterIdx],
-        ["Name", q(`Destroy ${requiredGroundKills} primary ground targets`)],
+        ["Name", q(objectivePockets.length
+          ? `Clear ${requiredGroundKills} assault pockets`
+          : `Destroy ${requiredGroundKills} primary ground targets`)],
         ["Desc", q("")],
         ["Targets", idList([objectiveIdx, successMessageIdx])],
         ["Objects", "[]"],
@@ -2529,7 +3177,9 @@ export function buildMissionFile(
   const objectiveText = airCombatObjective
     ? `Destroy at least ${requiredAirKills} enemy aircraft in the assigned combat area.`
     : groundCombatObjective
-      ? `Destroy at least ${requiredGroundKills} primary ground targets at ${plan.target.description}.`
+      ? objectivePockets.length
+        ? `Meet the destruction threshold in all ${objectivePockets.length} assault pockets along the live front.`
+        : `Destroy at least ${requiredGroundKills} primary ground targets at ${plan.target.description}.`
       : plan.target.description;
   parts.push(
     block("MCU_TR_MissionObjective", [

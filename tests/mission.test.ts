@@ -8,6 +8,7 @@ import { generateMission, previewMissionText, currentDraft } from "../src/core/m
 import { selectMission } from "../src/core/mission/select.js";
 import { rollWeather } from "../src/core/mission/weather.js";
 import { Rng, hashSeed } from "../src/core/util/rng.js";
+import { dist } from "../src/core/util/geo.js";
 import { validatePlan } from "../src/core/mission/export/validate.js";
 import { writeLanguageFiles } from "../src/core/mission/export/localization.js";
 import fs from "node:fs";
@@ -51,6 +52,46 @@ describe("campaign + mission pipeline", () => {
     expect(a.plan.target.x).toBeCloseTo(b.plan.target.x, 5);
     const c = generateMission(dbA, world, idA, { reroll: 1 });
     expect([c.templateId, c.plan.target.x]).not.toEqual([a.templateId, a.plan.target.x]);
+  });
+
+  it("rotates away from the last completed profile when another assignment is valid", async () => {
+    const db = await Db.open(null);
+    const id = newCampaign(db, world, 13);
+    const first = generateMission(db, world, id);
+    db.run("UPDATE missions SET status='resolved' WHERE id=?", [first.id]);
+
+    const second = generateMission(db, world, id);
+    expect(second.templateId).not.toBe(first.templateId);
+    expect(second.rationale.some((item) => item.factor === "Mission rotation")).toBe(true);
+  });
+
+  it("mirrors related completed routes on the following sortie", async () => {
+    const db = await Db.open(null);
+    const id = newCampaign(db, world, 14);
+    const first = generateMission(db, world, id, {
+      forceTemplateId: "t_patrol",
+      reroll: 0
+    });
+    db.run("UPDATE missions SET status='resolved' WHERE id=?", [first.id]);
+    const second = generateMission(db, world, id, {
+      forceTemplateId: "t_sector_sweep",
+      reroll: 1
+    });
+
+    expect(first.plan.routeHandedness).toMatch(/left|right/);
+    expect(second.plan.routeHandedness).toBe(
+      first.plan.routeHandedness === "left" ? "right" : "left"
+    );
+    const ingressSide = (draft: typeof first): number => {
+      const ingress = draft.plan.waypoints.find((waypoint) => waypoint.action === "ingress")!;
+      const outboundX = draft.plan.target.x - draft.plan.homeField.x;
+      const outboundZ = draft.plan.target.z - draft.plan.homeField.z;
+      const ingressX = ingress.x - draft.plan.homeField.x;
+      const ingressZ = ingress.z - draft.plan.homeField.z;
+      return outboundX * ingressZ - outboundZ * ingressX;
+    };
+    expect(Math.sign(ingressSide(second))).toBe(-Math.sign(ingressSide(first)));
+    expect(second.plan.waypoints.some((waypoint) => waypoint.label === "Return corridor")).toBe(true);
   });
 
   it("replaces a rerolled request with a fresh recommended draft", async () => {
@@ -183,11 +224,80 @@ describe("campaign + mission pipeline", () => {
       expect(waypointBlock).toContain(`YPos = ${missionNumber(waypoint.altM)};`);
       expect(waypointBlock).toContain(`ZPos = ${missionNumber(waypoint.z)};`);
     }
+    const approach = draft.plan.waypoints.at(-2)!;
+    const landing = draft.plan.waypoints.at(-1)!;
+    expect(approach.label).toBe(`Approach ${draft.plan.landingField?.name}`);
+    expect(dist(approach, landing)).toBeGreaterThanOrEqual(3000);
+    expect(dist(approach, landing)).toBeLessThanOrEqual(6500);
+    const playerAiLandBlocks = (
+      text.match(/^MCU_CMD_Land\r?\n\{[\s\S]*?^\}\r?$/gm) ?? []
+    ).filter((block) => block.includes('Name = "Player AI '));
+    const playerAiGuardBlocks = (
+      text.match(/^MCU_CheckZone\r?\n\{[\s\S]*?^\}\r?$/gm) ?? []
+    ).filter((block) => block.includes("home-field guard"));
+    const playerAiForceCompleteBlocks = (
+      text.match(/^MCU_CMD_ForceComplete\r?\n\{[\s\S]*?^\}\r?$/gm) ?? []
+    ).filter((block) => block.includes("stop combat near home"));
+    const aiCrewCount = draft.plan.crew.filter((slot) => !slot.isPlayerSeat).length;
+    expect(playerAiLandBlocks).toHaveLength(aiCrewCount);
+    expect(playerAiGuardBlocks).toHaveLength(aiCrewCount);
+    expect(playerAiForceCompleteBlocks).toHaveLength(aiCrewCount);
+    expect(playerAiLandBlocks.every((block) =>
+      block.includes("Priority = 1;") &&
+      !new RegExp(`Objects = \\[[^\\]]*\\b${playerEntityId}\\b`).test(block)
+    )).toBe(true);
+    expect(playerAiForceCompleteBlocks.every((block) =>
+      !new RegExp(`Objects = \\[[^\\]]*\\b${playerEntityId}\\b`).test(block)
+    )).toBe(true);
+    const playerAiApproaches = waypointBlocks.filter((block) =>
+      block.includes('Name = "Player AI ') && block.includes("landing approach")
+    );
+    expect(playerAiApproaches).toHaveLength(aiCrewCount);
+    for (const approachBlock of playerAiApproaches) {
+      const landingId = Number(approachBlock.match(/Targets = \[(\d+)\];/)?.[1]);
+      expect(playerAiLandBlocks.some((block) =>
+        block.includes(`Index = ${landingId};`)
+      )).toBe(true);
+    }
     // The date uses the game's DD.MM.YYYY format.
     expect(text).toContain("Date = 05.11.1942;");
+    const assignedTypes = draft.plan.crew.map((slot) =>
+      world.aircraftType(slot.aircraftTypeId ?? draft.plan.aircraftTypeId)
+    );
+    const limitingType = [...assignedTypes].sort((a, b) =>
+      a.climbRateMps - b.climbRateMps ||
+      a.bestClimbKph - b.bestClimbKph ||
+      a.id.localeCompare(b.id)
+    )[0];
+    const climbWaypoint = draft.plan.waypoints.find((waypoint) => waypoint.action === "climb")!;
+    expect(draft.plan.climbPlan).toMatchObject({
+      referenceTypeId: limitingType.id,
+      bestClimbKph: Math.min(...assignedTypes.map((aircraft) => aircraft.bestClimbKph)),
+      climbRateMps: limitingType.climbRateMps,
+      targetAltitudeM: climbWaypoint.altM
+    });
+    expect(climbWaypoint.speedKph).toBe(draft.plan.climbPlan!.bestClimbKph);
+    expect(draft.plan.climbPlan!.estimatedDistanceM).toBeCloseTo(
+      Math.hypot(
+        climbWaypoint.x - draft.plan.waypoints[0].x,
+        climbWaypoint.z - draft.plan.waypoints[0].z
+      ),
+      5
+    );
     expect(draft.briefing).toContain("\nORDERS\n");
     expect(draft.briefing).toContain("\nROUTE\n");
+    expect(draft.briefing).toContain("\nCLIMB PLAN\n");
+    expect(draft.briefing).toContain("best-climb (Vx) planning profile");
+    expect(draft.briefing).toContain(limitingType.name);
     expect(draft.briefing).toContain("\nTHREATS\n");
+    const invalidClimbPlan = structuredClone(draft.plan);
+    invalidClimbPlan.climbPlan!.bestClimbKph = 0;
+    expect(validatePlan(
+      world,
+      invalidClimbPlan,
+      "stalingrad",
+      ["BOS", "COLLECTOR"]
+    ).map((issue) => issue.code)).toContain("climb-plan-invalid");
     const persisted = currentDraft(db, id);
     expect(persisted?.id).toBe(draft.id);
   });

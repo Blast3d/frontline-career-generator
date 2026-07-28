@@ -3,19 +3,22 @@ import { call, pct } from "../api.js";
 import { ShellCtx } from "../App.js";
 import { Panel, Bar, Chip, statusChip } from "../ui.js";
 import type { PilotRow } from "../../core/campaign/state.js";
+import type { PilotHistoryRecord } from "../../core/campaign/history.js";
 import { flightPositionLabel } from "../../core/campaign/career.js";
 import { equipmentMerit } from "../../core/campaign/equipment.js";
 
+type RosterPilot = PilotRow & { history: PilotHistoryRecord[] };
+
 export function RosterTab() {
   const shell = useContext(ShellCtx);
-  const [pilots, setPilots] = useState<PilotRow[]>([]);
+  const [pilots, setPilots] = useState<RosterPilot[]>([]);
   const [q, setQ] = useState("");
   const [sqFilter, setSqFilter] = useState("");
   const [status, setStatus] = useState("");
-  const [sel, setSel] = useState<PilotRow | null>(null);
+  const [sel, setSel] = useState<RosterPilot | null>(null);
 
   useEffect(() => {
-    void call<PilotRow[]>("campaign.roster", {}).then(setPilots).catch(() => {});
+    void call<RosterPilot[]>("campaign.roster", {}).then(setPilots).catch(() => {});
   }, [shell.dash?.camp.turn]);
 
   const squads = shell.dash?.boards ?? [];
@@ -91,6 +94,25 @@ export function RosterTab() {
                 <span className="k">Joined</span><span className="small">{sel.joinedDate}</span>
               </div>
               {sel.aceRef && <p className="small dim" style={{ marginTop: 8 }}>Historical pilot record.</p>}
+              <h3 style={{ marginTop: 16 }}>Service history</h3>
+              {!sel.history.length ? (
+                <p className="small dim">No campaign history entries recorded yet.</p>
+              ) : (
+                <div style={{ maxHeight: 250, overflow: "auto" }}>
+                  {sel.history.map((entry) => (
+                    <div key={entry.id} style={{ marginBottom: 10 }}>
+                      <div className="small">
+                        <span className="mono">{entry.date}</span>
+                        {" · "}
+                        <b>{entry.kind.replaceAll("_", " ")}</b>
+                        {" · "}
+                        <span className="dim">{entry.source}</span>
+                      </div>
+                      <div className="small">{entry.summary}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </Panel>

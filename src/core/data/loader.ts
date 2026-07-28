@@ -4,7 +4,7 @@ import { cmpIso } from "../util/dates.js";
 import {
   Dataset, DatasetSchema, MapDef, Airfield, AircraftType, SquadronDef,
   WeatherTable, MissionTemplate, VehicleType, NamePool, RankTable, StrategicLocation,
-  StrategicLocationKind
+  StrategicLocationKind, MissionTargetKind, TargetPreference, Side
 } from "./types.js";
 import type { Pt } from "../util/geo.js";
 
@@ -12,7 +12,7 @@ import type { Pt } from "../util/geo.js";
  *  pack.json, maps.json, airfields.json, strategic_locations.json, aircraft.json,
  *  vehicles.json, squadrons.json,
  *  frontlines.json, weather.json, events.json, ranks.json, awards.json, aces.json,
- *  mission_templates.json, names.json
+ *  mission_templates.json, target_preferences.json, names.json
  *  Missing files default to empty arrays so partial community packs still load. */
 const FILES: Array<[keyof Dataset, string]> = [
   ["pack", "pack.json"],
@@ -29,6 +29,7 @@ const FILES: Array<[keyof Dataset, string]> = [
   ["awards", "awards.json"],
   ["aces", "aces.json"],
   ["missionTemplates", "mission_templates.json"],
+  ["targetPreferences", "target_preferences.json"],
   ["names", "names.json"]
 ];
 
@@ -110,7 +111,21 @@ export class World {
         cmpIso(type.availableFrom, date) <= 0 &&
         (!type.availableTo || cmpIso(date, type.availableTo) <= 0);
     });
-    if (active.length) return active;
+    if (active.length) {
+      // A normalized mix has shares totaling at most one. If an older open-ended
+      // allocation overlaps a later replacement with two implicit 100% shares,
+      // the later dated cohort supersedes it instead of creating an incoherent
+      // old/new flight. Deliberate mixed establishments remain explicit shares.
+      const shareTotal = active.reduce((sum, entry) => sum + entry.share, 0);
+      if (shareTotal <= 1.000001) return active;
+      const latestFrom = active.reduce(
+        (latest, entry) => cmpIso(entry.from, latest) > 0 ? entry.from : latest,
+        active[0].from
+      );
+      const latestCohort = active.filter((entry) => entry.from === latestFrom);
+      if (latestCohort.length < active.length) return latestCohort;
+      return active;
+    }
     return [this.effective(sq.aircraft, date)];
   }
   squadronAircraftType(sq: SquadronDef, date: string): AircraftType {
@@ -144,6 +159,20 @@ export class World {
   }
   templates(): MissionTemplate[] {
     return this.ds.missionTemplates;
+  }
+  targetPreferences(
+    mapId: string,
+    side: Side,
+    date: string,
+    targetKind: MissionTargetKind
+  ): TargetPreference[] {
+    return this.ds.targetPreferences.filter((preference) =>
+      preference.mapId === mapId &&
+      preference.side === side &&
+      preference.targetKind === targetKind &&
+      cmpIso(preference.from, date) <= 0 &&
+      (!preference.to || cmpIso(date, preference.to) <= 0)
+    );
   }
   eventsOn(date: string, mapId: string): typeof this.ds.events {
     return this.ds.events.filter((e) => e.date === date && (!e.mapId || e.mapId === mapId));

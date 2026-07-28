@@ -4,6 +4,10 @@ import type { CampaignPrefs } from "../core/campaign/create.js";
 import type { MissionPlan } from "../core/mission/plan.js";
 import type { PlayerReadiness } from "../core/campaign/state.js";
 import type { MissionPermissions } from "../core/mission/service.js";
+import type {
+  IntelPictureDto,
+  IntelSubjectDto
+} from "../core/campaign/intel.js";
 
 declare global {
   interface Window {
@@ -36,10 +40,13 @@ export interface Dashboard {
     prefs: CampaignPrefs;
   };
   boards: Array<{
+    friendly: boolean;
     squadron: { id: string; name: string; code: string; side: string; role: string; service: string };
-    airfieldId: string; airfieldName: string;
-    ready: number; damaged: number; repair: number; destroyed: number;
-    activePilots: number; morale: number; tempo: number; typeName: string;
+    airfieldId: string | null; airfieldName: string;
+    ready: number | null; damaged: number | null; repair: number | null; destroyed: number | null;
+    activePilots: number | null; morale: number | null; tempo: number | null;
+    typeName: string; strength: string; aces: string;
+    intel: { confidence: number; source: string; ageDays: number | null };
   }>;
   events: Array<Record<string, unknown>>;
   persona: Record<string, unknown> | null;
@@ -51,6 +58,22 @@ export interface Dashboard {
   missionPermissions: MissionPermissions;
   draft: MissionDraft | null;
 }
+
+export interface CampaignMapDto {
+  map: {
+    id: string;
+    name: string;
+    sizeX: number;
+    sizeZ: number;
+    towns: Array<{ name: string; x: number; z: number }>;
+  };
+  front: Array<{ x: number; z: number }>;
+  airfields: IntelSubjectDto[];
+  squadrons: IntelSubjectDto[];
+  draft: MissionDraft | null;
+}
+
+export type { IntelPictureDto, IntelSubjectDto };
 
 export function fmtDate(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number);

@@ -4,6 +4,7 @@ import {
   altitudeToDisplay,
   defaultUnitSystemForService,
   formatAltitude,
+  formatClimbRate,
   formatDistance,
   formatSpeed,
   formatTemperature,
@@ -32,12 +33,14 @@ describe("display units", () => {
 
   it("formats metric and imperial values with aviation-friendly labels", () => {
     expect(formatAltitude(1524, "imperial")).toBe("5,000 ft");
+    expect(formatClimbRate(10.16, "imperial")).toBe("2,000 ft/min");
     expect(formatDistance(1609.344, "imperial")).toBe("1.0 mi");
     expect(formatSpeed(160.9344, "imperial")).toBe("100 mph");
     expect(formatTemperature(0, "imperial")).toBe("32\u00b0F");
     expect(formatWindSpeed(10, "imperial")).toBe("22 mph");
 
     expect(formatAltitude(1500, "metric")).toBe("1,500 m");
+    expect(formatClimbRate(6.604, "metric")).toBe("6.6 m/s");
     expect(formatDistance(1500, "metric")).toBe("1.5 km");
     expect(formatSpeed(400, "metric")).toBe("400 km/h");
     expect(formatTemperature(0, "metric")).toBe("0\u00b0C");

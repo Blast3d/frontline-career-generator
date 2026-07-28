@@ -1,5 +1,10 @@
 import React, { useContext, useEffect, useRef, useState } from "react";
-import { call, type MissionDraft, type MissionPlan } from "../api.js";
+import {
+  call,
+  type CampaignMapDto,
+  type MissionDraft,
+  type MissionPlan
+} from "../api.js";
 import { ShellCtx } from "../App.js";
 import { Panel, ErrorBox } from "../ui.js";
 import type { Waypoint } from "../../core/mission/plan.js";
@@ -18,20 +23,7 @@ import {
   type MapView
 } from "../mapView.js";
 
-interface FrontData {
-  map: {
-    id: string;
-    name: string;
-    sizeX: number;
-    sizeZ: number;
-    towns: Array<{ name: string; x: number; z: number }>;
-  };
-  front: Array<{ x: number; z: number }>;
-  airfields: Array<{ id: string; name: string; x: number; z: number; side?: string }>;
-  squadrons: Array<{ id: string; code: string; side: string; airfieldId: string }>;
-}
-
-type FlightSelection = "player" | `enemy:${number}` | `ambient:${number}`;
+type FlightSelection = "player" | `ambient:${number}`;
 
 const W = 940;
 const H = 640;
@@ -44,7 +36,7 @@ function coordinateLocked(waypoint: Waypoint): boolean {
 
 export function MapTab() {
   const shell = useContext(ShellCtx);
-  const [data, setData] = useState<FrontData | null>(null);
+  const [data, setData] = useState<CampaignMapDto | null>(null);
   const [draft, setDraft] = useState<MissionDraft | null>(shell.dash?.draft ?? null);
   const [show, setShow] = useState({
     front: true,
@@ -69,10 +61,25 @@ export function MapTab() {
   const svgRef = useRef<SVGSVGElement | null>(null);
 
   useEffect(() => {
-    void call<FrontData>("campaign.frontline")
-      .then(setData)
-      .catch((error) => setErr((error as Error).message));
-  }, [shell.dash?.camp.turn]);
+    let active = true;
+    void call<CampaignMapDto>("campaign.map")
+      .then((frontData) => {
+        if (active) {
+          setData(frontData);
+          setDraft(frontData.draft);
+        }
+      })
+      .catch((error) => {
+        if (active) setErr((error as Error).message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    shell.dash?.camp.turn,
+    shell.dash?.camp.currentDate,
+    shell.dash?.camp.frontShiftM
+  ]);
 
   useEffect(() => {
     setDraft(shell.dash?.draft ?? null);
@@ -256,31 +263,21 @@ export function MapTab() {
     setSelectedWaypoint(null);
   };
 
-  const selectedEnemyIndex = selectedFlight.startsWith("enemy:")
-    ? Number(selectedFlight.slice("enemy:".length))
-    : null;
   const selectedAmbientIndex = selectedFlight.startsWith("ambient:")
     ? Number(selectedFlight.slice("ambient:".length))
     : null;
-  const selectedEnemy = selectedEnemyIndex === null
-    ? null
-    : draft?.plan.enemyFlights[selectedEnemyIndex] ?? null;
   const selectedAmbient = selectedAmbientIndex === null
     ? null
     : draft?.plan.ambientFlights?.[selectedAmbientIndex] ?? null;
-  const selectedAi = selectedEnemy ?? selectedAmbient;
+  const selectedAi = selectedAmbient;
 
   const mutateSelectedAi = (
     mutate: (
-      flight: MissionPlan["enemyFlights"][number] |
-        NonNullable<MissionPlan["ambientFlights"]>[number]
+      flight: NonNullable<MissionPlan["ambientFlights"]>[number]
     ) => void
   ) => {
     mutatePlan((plan) => {
-      if (selectedEnemyIndex !== null) {
-        const flight = plan.enemyFlights[selectedEnemyIndex];
-        if (flight) mutate(flight);
-      } else if (selectedAmbientIndex !== null) {
+      if (selectedAmbientIndex !== null) {
         const flight = plan.ambientFlights?.[selectedAmbientIndex];
         if (flight) mutate(flight);
       }
@@ -379,13 +376,15 @@ export function MapTab() {
               />
             )}
 
-            {show.airfields && data.airfields.map((airfield) => {
-              const squadrons = data.squadrons.filter((squadron) => squadron.airfieldId === airfield.id);
-              const population = draft?.plan.airfieldPopulations?.find(
-                (field) => field.airfieldId === airfield.id
+            {show.airfields && data.airfields.filter((airfield) => airfield.position).map((airfield) => {
+              const position = airfield.position!;
+              const squadrons = data.squadrons.filter(
+                (squadron) => squadron.base.value?.id === airfield.identity.id
               );
-              const side = squadrons[0]?.side ?? airfield.side;
-              const color = side === "allied" ? "#7fae62" : side === "axis" ? "#c9a35b" : "#888";
+              const population = draft?.plan.airfieldPopulations?.find(
+                (field) => field.airfieldId === airfield.identity.id
+              );
+              const color = airfield.friendly ? "#7fae62" : "#c9a35b";
               const stateColor = population?.state === "recently_attacked"
                 ? "#ef765f"
                 : population?.state === "damaged"
@@ -394,25 +393,55 @@ export function MapTab() {
                     ? "#7ec0c7"
                     : color;
               return (
-                <g key={airfield.id} pointerEvents="none">
+                <g key={airfield.subjectId} pointerEvents="none">
                   <circle
-                    cx={sx(airfield.z)}
-                    cy={sy(airfield.x)}
+                    cx={sx(position.z)}
+                    cy={sy(position.x)}
                     r={5 * uiScale}
                     fill="none"
                     stroke={stateColor}
                     strokeWidth={(population ? 2.6 : 2) * uiScale}
                     strokeDasharray={population?.state === "damaged" ? `${3 * uiScale} ${2 * uiScale}` : undefined}
                   />
-                  <circle cx={sx(airfield.z)} cy={sy(airfield.x)} r={1.5 * uiScale} fill={stateColor} />
+                  <circle cx={sx(position.z)} cy={sy(position.x)} r={1.5 * uiScale} fill={stateColor} />
                   <text
-                    x={sx(airfield.z) + 8 * uiScale}
-                    y={sy(airfield.x) - 5 * uiScale}
+                    x={sx(position.z) + 8 * uiScale}
+                    y={sy(position.x) - 5 * uiScale}
                     fontSize={10 * uiScale}
                     fill={stateColor}
                   >
-                    {airfield.name}{squadrons.length ? ` / ${squadrons.map((squadron) => squadron.code).join(", ")}` : ""}
+                    {airfield.identity.name}{squadrons.length ? ` / ${squadrons.map((squadron) => squadron.identity.code ?? squadron.identity.name).join(", ")}` : ""}
                     {population && population.state !== "active" ? ` / ${population.state.replaceAll("_", " ")}` : ""}
+                  </text>
+                </g>
+              );
+            })}
+
+            {data.squadrons.filter((squadron) =>
+              squadron.position &&
+              (squadron.friendly ? show.friendlyAir : show.enemyAir)
+            ).map((squadron) => {
+              const position = squadron.position!;
+              const color = squadron.friendly ? "#9acb7b" : "#e0a45f";
+              return (
+                <g key={`unit-${squadron.subjectId}`} pointerEvents="none">
+                  <rect
+                    x={sx(position.z) - 4 * uiScale}
+                    y={sy(position.x) - 4 * uiScale}
+                    width={8 * uiScale}
+                    height={8 * uiScale}
+                    fill="#141a10"
+                    stroke={color}
+                    strokeWidth={1.5 * uiScale}
+                    transform={`rotate(45 ${sx(position.z)} ${sy(position.x)})`}
+                  />
+                  <text
+                    x={sx(position.z) + 8 * uiScale}
+                    y={sy(position.x) + 13 * uiScale}
+                    fontSize={9 * uiScale}
+                    fill={color}
+                  >
+                    {squadron.identity.code ?? squadron.identity.name}
                   </text>
                 </g>
               );
@@ -490,32 +519,15 @@ export function MapTab() {
               </g>
             )}
 
-            {draft?.plan.enemyFlights.map((flight, index) => show.enemyAir && (
-              <polyline
-                key={`enemy-${index}`}
-                points={flight.route.map((point) => `${sx(point.z)},${sy(point.x)}`).join(" ")}
-                fill="none"
-                stroke="#cf6660"
-                strokeWidth={(selectedFlight === `enemy:${index}` ? 3 : 1.8) * uiScale}
-                strokeDasharray={`${4 * uiScale} ${4 * uiScale}`}
-                onPointerDown={(event) => {
-                  event.stopPropagation();
-                  setSelectedFlight(`enemy:${index}`);
-                  setSelectedWaypoint(null);
-                }}
-              />
-            ))}
-
             {(draft?.plan.ambientFlights ?? []).map((flight, index) => {
-              const visible = flight.side === "allied" ? show.friendlyAir : show.enemyAir;
-              if (!visible) return null;
-              const color = flight.side === "allied" ? "#6fb6a2" : "#b87878";
+              const observerSide = data.squadrons.find((squadron) => squadron.friendly)?.observerSide;
+              if (flight.side !== observerSide || !show.friendlyAir) return null;
               return (
                 <polyline
                   key={`ambient-${index}`}
                   points={flight.route.map((point) => `${sx(point.z)},${sy(point.x)}`).join(" ")}
                   fill="none"
-                  stroke={color}
+                  stroke="#6fb6a2"
                   strokeWidth={(selectedFlight === `ambient:${index}` ? 3 : 1.5) * uiScale}
                   strokeDasharray={`${2 * uiScale} ${5 * uiScale}`}
                   onPointerDown={(event) => {
@@ -542,8 +554,8 @@ export function MapTab() {
               ["airfields", "Airfields"],
               ["towns", "Towns"],
               ["route", "Player route"],
-              ["enemyAir", "Enemy air"],
-              ["friendlyAir", "Friendly air"]
+              ["enemyAir", "Known enemy units"],
+              ["friendlyAir", "Friendly units / air"]
             ] as const).map(([key, label]) => (
               <label key={key} className="checkline">
                 <input
@@ -558,6 +570,24 @@ export function MapTab() {
         </div>
 
         <div className="map-editor">
+          <Panel title="Known forces">
+            <div style={{ maxHeight: 240, overflow: "auto" }}>
+              {data.squadrons.map((squadron) => (
+                <div className="small" key={`known-${squadron.subjectId}`} style={{ marginBottom: 9 }}>
+                  <div>
+                    <b>{squadron.identity.code ?? squadron.identity.name}</b>{" "}
+                    <span className="dim">{squadron.identity.name}</span>
+                  </div>
+                  <div className="mono">
+                    field {squadron.base.display} · type {squadron.aircraftType.display} · strength {squadron.strength.display}
+                  </div>
+                  <div className="dim">
+                    aces {squadron.aces.display} · {squadron.source} · {Math.round(squadron.confidence * 100)}%
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Panel>
           <Panel title="Flight">
             {!draft && <p className="dim small">No mission draft.</p>}
             {draft && (
@@ -574,12 +604,8 @@ export function MapTab() {
                     <option value="player">
                       Player - {draft.plan.aircraftTypeId} - {draft.plan.crew.length} aircraft
                     </option>
-                    {draft.plan.enemyFlights.map((flight, index) => (
-                      <option key={`enemy-${index}`} value={`enemy:${index}`}>
-                        Objective enemy {index + 1} - {flight.typeId} - {flight.count} aircraft
-                      </option>
-                    ))}
-                    {(draft.plan.ambientFlights ?? []).map((flight, index) => (
+                    {(draft.plan.ambientFlights ?? []).map((flight, index) =>
+                      flight.side === data.squadrons.find((squadron) => squadron.friendly)?.observerSide && (
                       <option key={`ambient-${index}`} value={`ambient:${index}`}>
                         {flight.purpose.replaceAll("_", " ")} {index + 1} - {flight.typeId} - {flight.count} aircraft
                       </option>

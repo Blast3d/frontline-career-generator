@@ -8,12 +8,40 @@
     "briefTemplate": "{squadron} will mount a standing patrol over {target}, sector {grid}. Hold {alt} m, engage enemy aircraft crossing the line. Distance to station {distance} km."
   },
   {
-    "id": "t_intercept", "name": "Interception",
+    "id": "t_intercept", "name": "Strategic interception",
     "roles": { "fighter": 3 }, "targetKind": "enemy_aircraft",
+    "profileKind": "strategic_intercept",
     "minCeilingM": 400, "minVisibilityM": 2500, "altitudeBandM": [2000, 4500],
     "targetRangeKm": [10, 50], "flightSize": [2, 4],
     "payloadKind": "guns", "historicalWeight": 2.5,
-    "briefTemplate": "Radio posts report enemy aircraft inbound near {target} ({grid}). {squadron} scramble {count} aircraft, make height quickly and break up the raid."
+    "briefTemplate": "Signals and observer posts have fixed an enemy bomber corridor near {target} ({grid}). {squadron} launch {count} aircraft, meet the raid on the marked interception line, and break up the package before it reaches its strategic objective."
+  },
+  {
+    "id": "t_scramble", "name": "Scramble — airfield defense",
+    "roles": { "fighter": 2.6 }, "targetKind": "enemy_aircraft",
+    "profileKind": "airfield_defense",
+    "minCeilingM": 350, "minVisibilityM": 2200, "altitudeBandM": [900, 2200],
+    "targetRangeKm": [5, 25], "flightSize": [2, 4],
+    "payloadKind": "guns", "historicalWeight": 1.8,
+    "briefTemplate": "Incoming attackers are closing on {field}. {squadron} scramble {count} aircraft, make one brief circle at the marked rally hold, then defend the airfield and destroy the raid."
+  },
+  {
+    "id": "t_low_cap", "name": "Low-altitude CAP",
+    "roles": { "fighter": 2.4 }, "targetKind": "patrol_zone",
+    "profileKind": "low_alt_cap",
+    "minCeilingM": 350, "minVisibilityM": 2500, "altitudeBandM": [450, 1100],
+    "targetRangeKm": [10, 35], "flightSize": [2, 4],
+    "payloadKind": "guns", "historicalWeight": 1.9,
+    "briefTemplate": "{squadron} will maintain a low-altitude combat air patrol over {target}, sector {grid}. Hold below {alt} m, watch the front and approach routes, and intercept low-flying raiders."
+  },
+  {
+    "id": "t_ground_hunt", "name": "Ground hunt — free hunt",
+    "roles": { "fighter": 0.8, "attack": 2.8, "dive_bomber": 1.8 }, "targetKind": "ground_units",
+    "profileKind": "ground_hunt",
+    "minCeilingM": 450, "minVisibilityM": 3000, "altitudeBandM": [500, 1400],
+    "targetRangeKm": [12, 50], "flightSize": [2, 6], "escortable": true,
+    "payloadKind": "mixed", "historicalWeight": 2.2,
+    "briefTemplate": "Enemy assault pockets are spread along the live front near {target} ({grid}). {squadron} conduct a free hunt across every marked pocket; break the armor, artillery, and transport concentration in each before returning."
   },
   {
     "id": "t_escort", "name": "Escort friendly strike",

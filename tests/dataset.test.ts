@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import path from "node:path";
 import { loadDatasetPack, World } from "../src/core/data/loader.js";
+import { DatasetSchema } from "../src/core/data/types.js";
 
 const PACK_DIR = path.join(process.cwd(), "resources", "data", "base");
 
@@ -33,7 +34,9 @@ describe("sample dataset", () => {
   });
 
   it("each service has ranks and a name pool", () => {
-    const services = [...new Set(ds.squadrons.map((s) => s.service))];
+    const services = [...new Set(
+      ds.squadrons.filter((squadron) => squadron.playerSelectable).map((s) => s.service)
+    )];
     expect(services).toContain("usaaf");
     for (const svc of services) {
       expect(world.ranksFor(svc).ranks.length).toBeGreaterThanOrEqual(5);
@@ -64,5 +67,19 @@ describe("sample dataset", () => {
         expect(supported.has(m[1]), `template ${t.id} uses {${m[1]}}`).toBe(true);
       }
     }
+  });
+
+  it("loads dated target preferences and defaults legacy packs when absent", () => {
+    expect(ds.targetPreferences.length).toBeGreaterThan(0);
+    expect(new Set(ds.targetPreferences.map((preference) => preference.mapId)))
+      .toEqual(new Set(["stalingrad", "rheinland"]));
+    expect(ds.targetPreferences.every((preference) =>
+      ds.maps.some((map) => map.id === preference.mapId) &&
+      ds.missionTemplates.some((template) => template.targetKind === preference.targetKind)
+    )).toBe(true);
+
+    const legacy = structuredClone(ds) as Partial<typeof ds>;
+    delete legacy.targetPreferences;
+    expect(DatasetSchema.parse(legacy).targetPreferences).toEqual([]);
   });
 });

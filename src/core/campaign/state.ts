@@ -1,7 +1,7 @@
 import { Db, Row } from "../db/database.js";
 import { World } from "../data/loader.js";
 import type { CampaignPrefs } from "./create.js";
-import { DEFAULT_PREFS } from "./create.js";
+import { DEFAULT_PREFS, normalizeCampaignPrefs } from "./create.js";
 import type { FlightPosition } from "./career.js";
 import {
   fieldServicePolicy,
@@ -9,6 +9,11 @@ import {
   type FieldServicePolicy
 } from "./logistics.js";
 import { aircraftEligible } from "./equipment.js";
+import { cleanupCampaignIntel } from "./intel.js";
+import {
+  squadronOperationalViability,
+  type SquadronOperationalViability
+} from "./viability.js";
 
 export interface CampaignRow {
   id: string;
@@ -78,8 +83,7 @@ export interface AircraftRow {
 export function mapCampaign(r: Row): CampaignRow {
   let prefs: CampaignPrefs;
   try {
-    prefs = { ...DEFAULT_PREFS, ...JSON.parse(String(r.prefs_json)) };
-    if (prefs.unitSystem !== "imperial") prefs.unitSystem = "metric";
+    prefs = normalizeCampaignPrefs(JSON.parse(String(r.prefs_json)), DEFAULT_PREFS);
   } catch {
     prefs = { ...DEFAULT_PREFS };
   }
@@ -178,6 +182,7 @@ export interface PlayerReadiness {
   logisticsMomentum: number;
   squadronMorale: number;
   fieldService: FieldServicePolicy;
+  operationalViability: SquadronOperationalViability | null;
 }
 
 export function playerReadiness(db: Db, world: World, campaignId: string): PlayerReadiness {
@@ -206,14 +211,22 @@ export function playerReadiness(db: Db, world: World, campaignId: string): Playe
       munitions: 0,
       logisticsMomentum: 0,
       squadronMorale: 0,
-      fieldService: fieldServicePolicy({ supply: 0, fuel: 0, munitions: 0, momentum: 0 })
+      fieldService: fieldServicePolicy({ supply: 0, fuel: 0, munitions: 0, momentum: 0 }),
+      operationalViability: null
     };
   }
 
   const squadronId = String(persona.squadron_id);
   const squadron = world.squadron(squadronId);
   const readyRows = readyAircraft(db, campaignId, squadronId);
-  const ready = readyRows.length;
+  const operationalViability = squadronOperationalViability(
+    db,
+    world,
+    campaignId,
+    squadronId,
+    camp.currentDate
+  );
+  const ready = operationalViability.readyAirframes;
   const primaryPilot = mapPilot(persona);
   const authorizedReady = readyRows.filter((aircraft) =>
     aircraftEligible(
@@ -261,9 +274,11 @@ export function playerReadiness(db: Db, world: World, campaignId: string): Playe
   if (pilotStatus !== "active") {
     const until = persona.wound_until ? ` until ${String(persona.wound_until)}` : "";
     reason = `Pilot status is ${pilotStatus}${until}.`;
-  } else if (ready === 0) {
+  } else if (!operationalViability.viable) {
     const eta = nextAircraft ? ` Next aircraft ETA: ${String(nextAircraft.eta_date)}.` : "";
-    reason = `No serviceable aircraft are available in ${squadron.code}.${eta}`;
+    reason = ready === 0
+      ? `No serviceable aircraft are available in ${squadron.code}.${eta}`
+      : `${operationalViability.reasons[0] ?? `No operational sortie can be assembled by ${squadron.code}.`}${eta}`;
   } else if (authorizedReady === 0) {
     reason = `${squadron.code} has serviceable aircraft, but none are currently authorized for your equipment merit.`;
   } else if (resources.fuel < 0.07) {
@@ -287,7 +302,8 @@ export function playerReadiness(db: Db, world: World, campaignId: string): Playe
     munitions: resources.munitions,
     logisticsMomentum: resources.momentum,
     squadronMorale: squadronState ? Number(squadronState.morale) : 0.5,
-    fieldService: fieldServicePolicy(resources)
+    fieldService: fieldServicePolicy(resources),
+    operationalViability
   };
 }
 
@@ -332,8 +348,9 @@ export function squadronBoards(db: Db, world: World, campaignId: string): Squadr
   return boards;
 }
 
-export function savePrefs(db: Db, campaignId: string, prefs: CampaignPrefs): void {
-  db.run("UPDATE campaigns SET prefs_json=? WHERE id=?", [JSON.stringify(prefs), campaignId]);
+export function savePrefs(db: Db, campaignId: string, prefs: unknown): void {
+  const normalized = normalizeCampaignPrefs(prefs, DEFAULT_PREFS);
+  db.run("UPDATE campaigns SET prefs_json=? WHERE id=?", [JSON.stringify(normalized), campaignId]);
 }
 
 export function deleteCampaign(db: Db, campaignId: string): void {
@@ -342,6 +359,11 @@ export function deleteCampaign(db: Db, campaignId: string): void {
   }
 
   db.transaction(() => {
+    cleanupCampaignIntel(db, campaignId);
+    db.run("DELETE FROM pilot_history WHERE campaign_id=?", [campaignId]);
+    db.run("DELETE FROM squadron_conversions WHERE campaign_id=?", [campaignId]);
+    db.run("DELETE FROM discipline_records WHERE campaign_id=?", [campaignId]);
+    db.run("DELETE FROM aar_import_attempts WHERE campaign_id=?", [campaignId]);
     db.run("DELETE FROM imported_logs WHERE campaign_id=?", [campaignId]);
     db.run("DELETE FROM claims WHERE campaign_id=?", [campaignId]);
     db.run("DELETE FROM missions WHERE campaign_id=?", [campaignId]);

@@ -69,6 +69,11 @@ export interface MissionScoreInput {
   payloadKind: string;
   morale: number;
   aar: AarSummary;
+  intel?: {
+    newlyRevealed?: number;
+    staleRefreshed?: number;
+    exploitedFreshIntel?: boolean;
+  };
 }
 
 const TARGET_SUCCESS_POINTS: Record<string, number> = {
@@ -375,6 +380,33 @@ export function scoreMissionOutcome(input: MissionScoreInput): MissionScoreRepor
     }
   }
 
+  const newlyRevealed = Math.max(0, Math.floor(input.intel?.newlyRevealed ?? 0));
+  if (newlyRevealed > 0) {
+    breakdown.push({
+      key: "intel_discovery",
+      label: "New intelligence revealed",
+      points: Math.min(6, newlyRevealed * 6),
+      detail: `${newlyRevealed} previously uncharted enemy formation${newlyRevealed === 1 ? "" : "s"}`
+    });
+  }
+  const staleRefreshed = Math.max(0, Math.floor(input.intel?.staleRefreshed ?? 0));
+  if (staleRefreshed > 0) {
+    breakdown.push({
+      key: "intel_refresh",
+      label: "Stale intelligence refreshed",
+      points: Math.min(2, staleRefreshed * 2),
+      detail: `${staleRefreshed} outdated report${staleRefreshed === 1 ? "" : "s"} brought current`
+    });
+  }
+  if (input.intel?.exploitedFreshIntel) {
+    breakdown.push({
+      key: "intel_exploitation",
+      label: "Fresh intelligence exploited",
+      points: 2,
+      detail: "The objective was supported by a recent relevant intelligence report."
+    });
+  }
+
   const loggedAirKills = input.aar.crew.flatMap((crew) => crew.airKills);
   if (loggedAirKills.length) {
     breakdown.push({
@@ -425,7 +457,7 @@ export function scoreMissionOutcome(input: MissionScoreInput): MissionScoreRepor
       key: "pilot_losses",
       label: "Pilots killed",
       points: pilotsKilled * rules.pilotKilled,
-      detail: `${pilotsKilled} fatality${pilotsKilled === 1 ? "" : "ies"}`
+      detail: `${pilotsKilled} ${pilotsKilled === 1 ? "fatality" : "fatalities"}`
     });
   }
 
