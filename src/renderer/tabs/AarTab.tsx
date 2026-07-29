@@ -174,6 +174,9 @@ export function AarTab() {
             {aar && (
               <Panel title="2 · What the logs show" right={<Chip kind="info">{aar.durationMin} min mission log</Chip>}>
                 {aar.unmatchedNote && <div className="error">{aar.unmatchedNote}</div>}
+                {(aar.crewMatchDiagnostics ?? []).map((d) => (
+                  <div key={d.pilotId} className="small dim">• {d.pilotName} ({d.marking}): {d.detail}</div>
+                ))}
                 <table className="grid">
                   <thead><tr><th>Pilot</th><th>Flight</th><th>Aircraft</th><th>Scored</th></tr></thead>
                   <tbody>

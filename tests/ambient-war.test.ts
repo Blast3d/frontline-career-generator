@@ -334,6 +334,7 @@ describe("ambient war layer", () => {
     );
     expect(patrolBuilt.missionText).toContain('Name = "Patrol time limit";');
     expect(patrolBuilt.missionText).toContain('Name = "Patrol break orbit and egress";');
+    expect(patrolBuilt.missionText).toContain('Name = "Patrol egress turn";');
     expect(patrolBuilt.missionText).toContain('Name = "Deactivate completed patrol area";');
     expect(patrolBuilt.missionText).toContain('Name = "Patrol command complete";');
     const scramble = combinedPatrolDraft!.plan.ambientFlights?.find(
@@ -375,10 +376,19 @@ describe("ambient war layer", () => {
     expect(raid.attack.mode).toBe("ground");
     expect(raid.attack.routeIndex).toBe(2);
     expect(raid.route).toHaveLength(8);
-    expect(dist(raid.route[raid.attack.routeIndex - 1], raid.attack)).toBeGreaterThanOrEqual(8000);
-    expect(dist(raid.route[raid.attack.routeIndex - 1], raid.attack)).toBeLessThanOrEqual(12_000);
-    expect(dist(raid.route[raid.attack.routeIndex], raid.attack)).toBeCloseTo(4000, 5);
-    expect(dist(raid.route[raid.attack.routeIndex + 1], raid.attack)).toBeGreaterThan(7000);
+    const raidInitialPoint = raid.route[raid.attack.routeIndex];
+    const raidEgress = raid.route[raid.attack.routeIndex + 1];
+    const raidIpDistanceM = dist(raidInitialPoint, raid.attack);
+    expect(raidIpDistanceM).toBeGreaterThanOrEqual(8000);
+    expect(raidIpDistanceM).toBeLessThanOrEqual(12_000);
+    expect(dist(raid.route[raid.attack.routeIndex - 1], raid.attack)).toBeGreaterThan(raidIpDistanceM);
+    // Egress breaks laterally off the attack axis instead of crossing the target.
+    const raidRunX = (raid.attack.x - raidInitialPoint.x) / raidIpDistanceM;
+    const raidRunZ = (raid.attack.z - raidInitialPoint.z) / raidIpDistanceM;
+    const raidEgressForwardM =
+      (raidEgress.x - raid.attack.x) * raidRunX + (raidEgress.z - raid.attack.z) * raidRunZ;
+    expect(dist(raidEgress, raid.attack)).toBeGreaterThan(7000);
+    expect(raidEgressForwardM).toBeLessThan(dist(raidEgress, raid.attack) * 0.5);
     expect(raid.count).toBe(6);
     expect(raid.attack.x).toBe(homeField.x);
     expect(raid.attack.z).toBe(homeField.z);
@@ -423,6 +433,7 @@ describe("ambient war layer", () => {
     expect(text).toContain('Name = "Bomber formation bingo bombs";');
     expect(text).toContain("Type = 9;");
     expect(text).toContain('Name = "Bomber attack complete";');
+    expect(text).toContain('Name = "Bomber egress turn";');
     expect(text).toContain("EmergencyOrdnanceDrop = 1;");
     expect(text).toContain('Name = "Bomber escort egress timer";');
     const ambientFlights = raidDraft!.plan.ambientFlights!;

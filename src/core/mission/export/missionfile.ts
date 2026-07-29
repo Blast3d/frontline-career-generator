@@ -5,6 +5,7 @@ import { toMissionDate, seasonOf } from "../../util/dates.js";
 import { dir, dist } from "../../util/geo.js";
 import { clearsAirfieldMovement, type GroundPoint } from "../airfieldGeometry.js";
 import { theaterProfileForMap } from "../../config/theaterProfiles.js";
+import { crewPlaneName } from "../../logs/identity.js";
 
 /** Writes IL-2 Great Battles source mission text (.Mission). The exporter favors a
  *  conservative, editor-shaped air-start mission: ASCII object names, CRLF line
@@ -1029,7 +1030,7 @@ export function buildMissionFile(
 
     parts.push(
       block("Plane", [
-        ["Name", q(`${slot.pilotName} ${slot.marking}`)],
+        ["Name", q(crewPlaneName(slot.pilotName, slot.marking))],
         ["Index", planeIdx],
         ["LinkTrId", entIdx],
         ["XPos", px], ["YPos", startAlt], ["ZPos", pz],
@@ -1651,13 +1652,17 @@ export function buildMissionFile(
 
     const formationIdx = ids.take();
     const attackAreaIdx = ids.take();
+    const attackStopTimerIdx = ids.take();
+    const attackForceCompleteIdx = ids.take();
     const enemyWaypoints = flight.route.slice(1);
     const enemyWaypointIds = enemyWaypoints.map(() => ids.take());
     const enemyStartTimerIdx = ids.take();
     beginTargets.push(enemyStartTimerIdx);
 
     enemyWaypoints.forEach((waypoint, i) => {
-      const targets = i < enemyWaypointIds.length - 1 ? [enemyWaypointIds[i + 1]] : [attackAreaIdx];
+      const targets = i < enemyWaypointIds.length - 1
+        ? [enemyWaypointIds[i + 1]]
+        : [attackAreaIdx, attackStopTimerIdx];
       parts.push(
         block("MCU_Waypoint", [
           ["Index", enemyWaypointIds[i]],
@@ -1700,6 +1705,30 @@ export function buildMissionFile(
         ["AttackArea", 10000],
         ["Time", 900],
         ["Priority", 1]
+      ]),
+      // An AttackArea that is never ForceCompleted leaves the AI circling the
+      // area; end the engagement explicitly so AiRTBDecision can take over.
+      block("MCU_Timer", [
+        ["Index", attackStopTimerIdx],
+        ["Name", q("Enemy engagement time limit")],
+        ["Desc", q("")],
+        ["Targets", `[${attackForceCompleteIdx}]`],
+        ["Objects", "[]"],
+        ["XPos", plan.target.x], ["YPos", start.altM], ["ZPos", plan.target.z],
+        ["XOri", 0], ["YOri", heading], ["ZOri", 0],
+        ["Time", 900],
+        ["Random", 100]
+      ]),
+      block("MCU_CMD_ForceComplete", [
+        ["Index", attackForceCompleteIdx],
+        ["Name", q("Enemy engagement complete")],
+        ["Desc", q("")],
+        ["Targets", "[]"],
+        ["Objects", `[${enemyEntities[0]}]`],
+        ["XPos", plan.target.x], ["YPos", start.altM], ["ZPos", plan.target.z],
+        ["XOri", 0], ["YOri", heading], ["ZOri", 0],
+        ["Priority", 2],
+        ["EmergencyOrdnanceDrop", 0]
       ]),
       block("MCU_Timer", [
         ["Index", enemyStartTimerIdx],
@@ -1897,10 +1926,12 @@ export function buildMissionFile(
     const bombTimeoutDeactivateIdx = usesBombEgressSequence ? ids.take() : undefined;
     const bombCounterDeactivateIdx = usesBombEgressSequence ? ids.take() : undefined;
     const bombForceCompleteIdx = usesBombEgressSequence ? ids.take() : undefined;
+    const bombEgressTurnTimerIdx = usesBombEgressSequence ? ids.take() : undefined;
     const patrolTimeoutTimerIdx = usesPatrolEgressSequence ? ids.take() : undefined;
     const patrolExitTimerIdx = usesPatrolEgressSequence ? ids.take() : undefined;
     const patrolAttackDeactivateIdx = usesPatrolEgressSequence ? ids.take() : undefined;
     const patrolForceCompleteIdx = usesPatrolEgressSequence ? ids.take() : undefined;
+    const patrolEgressTurnTimerIdx = usesPatrolEgressSequence ? ids.take() : undefined;
     const rendezvousHold = flight.rendezvousHold;
     const holdWaypointIds = rendezvousHold?.route.map(() => ids.take()) ?? [];
     const holdCheckZoneIdx = rendezvousHold ? ids.take() : undefined;
@@ -2254,7 +2285,8 @@ export function buildMissionFile(
       bombAttackDeactivateIdx !== undefined &&
       bombTimeoutDeactivateIdx !== undefined &&
       bombCounterDeactivateIdx !== undefined &&
-      bombForceCompleteIdx !== undefined
+      bombForceCompleteIdx !== undefined &&
+      bombEgressTurnTimerIdx !== undefined
     ) {
       const bingoCount = Math.max(2, Math.floor(flight.count / 2) + 1);
       parts.push(
@@ -2293,8 +2325,7 @@ export function buildMissionFile(
             bombTimeoutDeactivateIdx,
             bombCounterDeactivateIdx,
             bombForceCompleteIdx,
-            attackContinuation,
-            ...releasesPlayerCover
+            bombEgressTurnTimerIdx
           ])],
           ["Objects", "[]"],
           ["XPos", flight.attack.x],
@@ -2302,6 +2333,21 @@ export function buildMissionFile(
           ["ZPos", flight.attack.z],
           ["XOri", 0], ["YOri", heading], ["ZOri", 0],
           ["Time", 10],
+          ["Random", 100]
+        ]),
+        // ForceComplete first, then a short beat before the egress waypoint so
+        // the attack never ends and the next waypoint never fires the same tick.
+        block("MCU_Timer", [
+          ["Index", bombEgressTurnTimerIdx],
+          ["Name", q("Bomber egress turn")],
+          ["Desc", q("")],
+          ["Targets", idList([attackContinuation, ...releasesPlayerCover])],
+          ["Objects", "[]"],
+          ["XPos", flight.attack.x],
+          ["YPos", flight.attack.y ?? start.altM],
+          ["ZPos", flight.attack.z],
+          ["XOri", 0], ["YOri", heading], ["ZOri", 0],
+          ["Time", 2],
           ["Random", 100]
         ]),
         block("MCU_Deactivate", [
@@ -2358,7 +2404,8 @@ export function buildMissionFile(
       patrolTimeoutTimerIdx !== undefined &&
       patrolExitTimerIdx !== undefined &&
       patrolAttackDeactivateIdx !== undefined &&
-      patrolForceCompleteIdx !== undefined
+      patrolForceCompleteIdx !== undefined &&
+      patrolEgressTurnTimerIdx !== undefined
     ) {
       parts.push(
         block("MCU_Timer", [
@@ -2381,8 +2428,22 @@ export function buildMissionFile(
           ["Targets", idList([
             patrolAttackDeactivateIdx,
             patrolForceCompleteIdx,
-            attackContinuation
+            patrolEgressTurnTimerIdx
           ])],
+          ["Objects", "[]"],
+          ["XPos", flight.attack.x],
+          ["YPos", flight.attack.y ?? start.altM],
+          ["ZPos", flight.attack.z],
+          ["XOri", 0], ["YOri", heading], ["ZOri", 0],
+          ["Time", 2],
+          ["Random", 100]
+        ]),
+        // ForceComplete first, short beat, then the egress waypoint.
+        block("MCU_Timer", [
+          ["Index", patrolEgressTurnTimerIdx],
+          ["Name", q("Patrol egress turn")],
+          ["Desc", q("")],
+          ["Targets", `[${attackContinuation}]`],
           ["Objects", "[]"],
           ["XPos", flight.attack.x],
           ["YPos", flight.attack.y ?? start.altM],
@@ -2454,8 +2515,10 @@ export function buildMissionFile(
               ...(bingoBombsCounterIdx === undefined ? [] : [bingoBombsCounterIdx]),
               ...(bombExitTimerIdx === undefined ? [] : [bombExitTimerIdx]),
               ...(bombTimeoutTimerIdx === undefined ? [] : [bombTimeoutTimerIdx]),
+              ...(bombEgressTurnTimerIdx === undefined ? [] : [bombEgressTurnTimerIdx]),
               ...(patrolExitTimerIdx === undefined ? [] : [patrolExitTimerIdx]),
               ...(patrolTimeoutTimerIdx === undefined ? [] : [patrolTimeoutTimerIdx]),
+              ...(patrolEgressTurnTimerIdx === undefined ? [] : [patrolEgressTurnTimerIdx]),
               ...(coverStopTimerIdx === undefined ? [] : [coverStopTimerIdx]),
               ...(holdTimeoutIdx === undefined ? [] : [holdTimeoutIdx]),
               ...holdFlareTimerIds,

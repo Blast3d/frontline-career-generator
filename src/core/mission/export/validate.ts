@@ -185,35 +185,43 @@ export function validatePlan(
         flight.purpose === "enemy_bombing_raid"
       );
     if (usesBombRun) {
+      // The attack waypoint is the initial point (IP): the last navigation
+      // waypoint ~10 km short of the target on the attack axis. It triggers the
+      // AttackArea; egress must break laterally, never through the target.
       const approach = flight.route[flight.attack.routeIndex - 1];
-      const finalAttack = flight.route[flight.attack.routeIndex];
+      const initialPoint = flight.route[flight.attack.routeIndex];
       const egress = flight.route[flight.attack.routeIndex + 1];
       const approachDistanceM = approach ? dist(approach, flight.attack) : 0;
-      const finalDistanceM = finalAttack ? dist(finalAttack, flight.attack) : 0;
+      const initialPointDistanceM = initialPoint ? dist(initialPoint, flight.attack) : 0;
       const egressDistanceM = egress ? dist(egress, flight.attack) : 0;
       const approachDx = flight.attack.x - (approach?.x ?? flight.attack.x);
       const approachDz = flight.attack.z - (approach?.z ?? flight.attack.z);
-      const finalDx = flight.attack.x - (finalAttack?.x ?? flight.attack.x);
-      const finalDz = flight.attack.z - (finalAttack?.z ?? flight.attack.z);
+      const runDx = flight.attack.x - (initialPoint?.x ?? flight.attack.x);
+      const runDz = flight.attack.z - (initialPoint?.z ?? flight.attack.z);
       const runAlignment =
-        (approachDx * finalDx + approachDz * finalDz) /
-        Math.max(1, approachDistanceM * finalDistanceM);
+        (approachDx * runDx + approachDz * runDz) /
+        Math.max(1, approachDistanceM * initialPointDistanceM);
+      // Projection of the egress point onto the attack axis beyond the target;
+      // a large positive value means a through-target continuation.
+      const egressForwardM =
+        (((egress?.x ?? flight.attack.x) - flight.attack.x) * runDx +
+          ((egress?.z ?? flight.attack.z) - flight.attack.z) * runDz) /
+        Math.max(1, initialPointDistanceM);
       if (
         !approach ||
-        !finalAttack ||
+        !initialPoint ||
         !egress ||
-        approachDistanceM < 7900 ||
-        approachDistanceM > 12_100 ||
-        finalDistanceM < 2500 ||
-        finalDistanceM > 6000 ||
-        finalDistanceM >= approachDistanceM ||
+        initialPointDistanceM < 7900 ||
+        initialPointDistanceM > 12_100 ||
+        approachDistanceM <= initialPointDistanceM ||
         runAlignment < 0.97 ||
-        egressDistanceM < Math.max(7000, flight.attack.radiusM)
+        egressDistanceM < Math.max(7000, flight.attack.radiusM) ||
+        egressForwardM > egressDistanceM * 0.5
       ) {
         issues.push({
           level: "error",
           code: "ambient-bomb-route",
-          message: `${aircraft.name} lacks a valid 8-12 km approach, final attack point, or bomb egress.`
+          message: `${aircraft.name} lacks a valid ~10 km initial point, aligned approach, or lateral bomb egress.`
         });
       }
       if (!Number.isFinite(flight.attack.y)) {

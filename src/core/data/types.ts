@@ -123,6 +123,10 @@ export const StrategicLocationSchema = z.object({
   z: z.number(),
   /** road, rail, bridge, battery, or waterfront axis */
   heading: z.number().default(0),
+  /** Curated player-facing label for briefings, e.g. "the Meuse crossing". */
+  briefName: z.string().optional(),
+  /** Longer curated phrase, e.g. "the Meuse crossing west of Liège". */
+  briefHint: z.string().optional(),
   note: z.string().optional()
 });
 export type StrategicLocation = z.infer<typeof StrategicLocationSchema>;

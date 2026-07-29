@@ -74,6 +74,9 @@ describe("first-class player mission profiles", () => {
       .toBeLessThan(1);
     expect(draft.plan.airObjectiveFlightIds).toContain(bombers.flightId);
     expect(draft.briefing).toContain("Interception package:");
+    // Player text must carry resolved landmark phrases, never backend jargon.
+    expect(draft.briefing).not.toMatch(/strategic area/i);
+    expect(intercept.defendedTarget.description).not.toMatch(/strategic area/i);
     expect(validatePlan(world, draft.plan, "rheinland", OWNED_PACKS)
       .filter((issue) => issue.level === "error")).toEqual([]);
   });

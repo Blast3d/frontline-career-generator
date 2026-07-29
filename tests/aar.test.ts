@@ -8,6 +8,7 @@ import { getCampaign } from "../src/core/campaign/state.js";
 import { generateMission, importAar } from "../src/core/mission/service.js";
 import { parseLogText } from "../src/core/logs/parse.js";
 import { buildAar, mergeLogSets } from "../src/core/logs/aar.js";
+import { crewPlaneName } from "../src/core/logs/identity.js";
 import { adjudicateClaims } from "../src/core/claims/claims.js";
 import { Rng } from "../src/core/util/rng.js";
 import { addDays } from "../src/core/util/dates.js";
@@ -16,7 +17,8 @@ import type { LogSet } from "../src/core/logs/parse.js";
 const PACK_DIR = path.join(process.cwd(), "resources", "data", "base");
 
 /** Build a synthetic missionReport log for the generated plan: the player takes off,
- *  shoots down one enemy plane, destroys a truck, and lands. */
+ *  shoots down one enemy plane, destroys a truck, and lands. Plane NAMEs use the
+ *  canonical exporter formatter so the fixture round-trips real exports. */
 function syntheticLog(
   playerName: string,
   marking: string,
@@ -28,7 +30,7 @@ function syntheticLog(
     wmMask: number;
   }
 ): string {
-  const player = `${playerName} — ${marking}`;
+  const player = crewPlaneName(playerName, marking);
   return [
     `T:0 AType:15 VER:17`,
     `T:0 AType:0 GDate:1942.11.5 GTime:11:0:0 MFile:${missionFile} MID: GType:2 CNTRS:0:0,101:101,201:201 SETTS:1111 MODS:0 PRESET:0 AQMID:0 ROUNDS: 1 POINTS: 100`,
@@ -628,5 +630,65 @@ describe("logs → AAR → claims", () => {
     expect(outcome.diagnosticId).toMatch(/^aar_/);
     expect(db.get("SELECT status FROM missions WHERE id=?", [draft.id])?.status).toBe("resolved");
     expect(getCampaign(db, id).turn).toBe(1);
+  });
+
+  it("classifies unmatched crew with structured reasons and accepts legacy name separators", async () => {
+    const db = await Db.open(null);
+    const id = createCampaign(db, world, {
+      name: "Crew Match Debug", datasetId: "base", mapId: "stalingrad",
+      startDate: "1942-11-05", playerName: "T. Pilot", squadronId: "vvs_237iap", seed: 26
+    });
+    const draft = generateMission(db, world, id, {});
+    const player = draft.plan.crew.find((crew) => crew.isPlayerSeat)!;
+    const wingmen = draft.plan.crew.filter((crew) => !crew.isPlayerSeat);
+    expect(wingmen.length).toBeGreaterThan(1);
+    const type = world.aircraftType(player.aircraftTypeId ?? draft.plan.aircraftTypeId);
+    const payload = type.payloads.find((candidate) => candidate.id === player.payloadId)!;
+    const markings = new Set(draft.plan.crew.map((crew) => crew.marking));
+    const wrongMark = ["99", "88", "77"].find((mark) => !markings.has(mark))!;
+    const mismatched = wingmen[0];
+    const lines = syntheticLog(
+      player.pilotName, player.marking, "Multiplayer/FCG_Crew_Match_T000.msnbin",
+      {
+        aircraftType: type.name,
+        payloadId: payload.id,
+        fuel: draft.plan.fieldService?.startingFuelFraction ?? 0.75,
+        wmMask: payload.wmMask
+      }
+    )
+      // The player flew under a legacy "<pilot> — <marking>" plane name.
+      .replaceAll(
+        crewPlaneName(player.pilotName, player.marking),
+        `${player.pilotName} — ${player.marking}`
+      )
+      .split("\n");
+    const missionEnd = lines.pop()!;
+    lines.push(
+      `T:3 AType:12 ID:600 TYPE:${type.name} COUNTRY:101 NAME:${crewPlaneName(mismatched.pilotName, wrongMark)} PID:-1 POS(120200.0,80.0,280200.0)`,
+      missionEnd
+    );
+    const set = parseLogText(lines.join("\n"), "crew-match", ["crew-match.txt"])!;
+
+    const aar = buildAar(world, draft.plan, set, "stalingrad", draft.date);
+    const playerOutcome = aar.crew.find((crew) => crew.pilotId === player.pilotId)!;
+    expect(playerOutcome.tookOff).toBe(true);
+    expect(playerOutcome.airKills).toHaveLength(1);
+
+    const diagnostics = aar.crewMatchDiagnostics!;
+    const mismatchDiag = diagnostics.find((diag) => diag.pilotId === mismatched.pilotId)!;
+    expect(mismatchDiag.reason).toBe("marking_mismatch");
+    expect(mismatchDiag.detail).toContain(wrongMark);
+    for (const absent of wingmen.slice(1)) {
+      expect(diagnostics.find((diag) => diag.pilotId === absent.pilotId)?.reason).toBe("absent");
+    }
+    // Warn-only: unmatched seats never gain invented takeoff or kill credit.
+    for (const diag of diagnostics) {
+      const outcome = aar.crew.find((crew) => crew.pilotId === diag.pilotId)!;
+      expect(outcome.tookOff).toBe(false);
+      expect(outcome.airKills).toEqual([]);
+      expect(outcome.groundKills).toEqual([]);
+    }
+    expect(aar.unmatchedNote).toContain("no takeoff credit");
+    expect(aar.unmatchedNote).toContain("marking differs");
   });
 });

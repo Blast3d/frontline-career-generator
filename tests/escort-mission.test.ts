@@ -96,24 +96,30 @@ describe("escort rendezvous holding", () => {
     expect(strike.attack.routeIndex).toBe(hold.releaseRouteIndex! + 1);
     expect(strike.attack.y).toBe(draft.plan.target.y);
     const bombApproach = strike.route[strike.attack.routeIndex - 1];
-    const finalAttack = strike.route[strike.attack.routeIndex];
+    const initialPoint = strike.route[strike.attack.routeIndex];
     const bombEgress = strike.route[strike.attack.routeIndex + 1];
-    expect(dist(bombApproach, strike.attack)).toBeGreaterThanOrEqual(8000);
-    expect(dist(bombApproach, strike.attack)).toBeLessThanOrEqual(12_000);
-    expect(dist(finalAttack, strike.attack)).toBeCloseTo(4000, 5);
+    const initialPointDistanceM = dist(initialPoint, strike.attack);
+    expect(initialPointDistanceM).toBeGreaterThanOrEqual(8000);
+    expect(initialPointDistanceM).toBeLessThanOrEqual(12_000);
+    expect(dist(bombApproach, strike.attack)).toBeGreaterThan(initialPointDistanceM);
     expect(dist(bombEgress, strike.attack)).toBeGreaterThan(strike.attack.radiusM);
     const approachToTarget = {
       x: strike.attack.x - bombApproach.x,
       z: strike.attack.z - bombApproach.z
     };
-    const finalToTarget = {
-      x: strike.attack.x - finalAttack.x,
-      z: strike.attack.z - finalAttack.z
+    const runToTarget = {
+      x: strike.attack.x - initialPoint.x,
+      z: strike.attack.z - initialPoint.z
     };
     expect(
-      (approachToTarget.x * finalToTarget.x + approachToTarget.z * finalToTarget.z) /
-      (dist(bombApproach, strike.attack) * dist(finalAttack, strike.attack))
+      (approachToTarget.x * runToTarget.x + approachToTarget.z * runToTarget.z) /
+      (dist(bombApproach, strike.attack) * initialPointDistanceM)
     ).toBeGreaterThan(0.99);
+    // Lateral egress: never a through-target continuation of the attack axis.
+    const egressForwardM =
+      ((bombEgress.x - strike.attack.x) * runToTarget.x +
+        (bombEgress.z - strike.attack.z) * runToTarget.z) / initialPointDistanceM;
+    expect(egressForwardM).toBeLessThan(dist(bombEgress, strike.attack) * 0.5);
     expect(strike.route[hold.holdEntryRouteIndex!]).toEqual(hold.route[0]);
     expect(dist(strike.route[hold.holdEntryRouteIndex!], hold.center)).toBeLessThan(1);
     expect(strike.groundStart?.airfieldId ?? hold.sourceAirfieldId).toBe(hold.sourceAirfieldId);
@@ -281,13 +287,18 @@ describe("escort rendezvous holding", () => {
     const coverDurationDeactivate = blocks(text, "MCU_Deactivate").find((block) =>
       block.includes('Name = "Deactivate friendly strike cover duration";')
     )!;
-    const strikeBombEgress = blocks(text, "MCU_Timer").find((block) =>
-      block.includes('Name = "Bomber post-release egress";') &&
+    const strikeEgressTurn = blocks(text, "MCU_Timer").find((block) =>
+      block.includes('Name = "Bomber egress turn";') &&
       field(block, "Targets").includes(field(strikeEgressWaypoint, "Index"))
     )!;
-    expect(field(strikeBombEgress, "Targets")).toContain(field(playerForceComplete, "Index"));
-    expect(field(strikeBombEgress, "Targets")).toContain(field(playerResumeWaypoint, "Index"));
-    expect(field(strikeBombEgress, "Targets")).toContain(field(coverDurationDeactivate, "Index"));
+    const strikeBombEgress = blocks(text, "MCU_Timer").find((block) =>
+      block.includes('Name = "Bomber post-release egress";') &&
+      field(block, "Targets").includes(field(strikeEgressTurn, "Index"))
+    )!;
+    expect(strikeBombEgress).toBeDefined();
+    expect(field(strikeEgressTurn, "Targets")).toContain(field(playerForceComplete, "Index"));
+    expect(field(strikeEgressTurn, "Targets")).toContain(field(playerResumeWaypoint, "Index"));
+    expect(field(strikeEgressTurn, "Targets")).toContain(field(coverDurationDeactivate, "Index"));
     expect(field(coverDurationDeactivate, "Targets")).toBe(`[${field(coverDuration, "Index")}]`);
     expect(field(coverDuration, "Targets")).toContain(field(playerForceComplete, "Index"));
     expect(field(coverDuration, "Targets")).toContain(field(playerResumeWaypoint, "Index"));

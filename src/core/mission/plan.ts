@@ -21,6 +21,7 @@ import type {
   StrategicLocationKind, VehicleType
 } from "../data/types.js";
 import type { WeatherRoll } from "./weather.js";
+import { resolveLocationPhrase } from "./landmarks.js";
 import { Pt, dist, dir, perp, add, scale, clampToMap, pointAlong, distToPolyline, lerp } from "../util/geo.js";
 import {
   ambientConvoyCount,
@@ -358,17 +359,16 @@ function chooseInRange<T extends Pt>(
     .sort((a, b) => Math.abs(dist(a, field) - preferred) - Math.abs(dist(b, field) - preferred))[0];
 }
 
-function nearbyTown(world: World, mapId: string, point: Pt): string {
-  const towns = world.map(mapId).towns;
-  if (!towns.length) return "";
-  const town = towns.reduce((best, candidate) =>
-    dist(candidate, point) < dist(best, point) ? candidate : best
-  );
-  return ` near ${town.name}`;
-}
-
-function targetDescription(world: World, mapId: string, kind: string, point: Pt): string {
-  const near = nearbyTown(world, mapId, point);
+function targetDescription(
+  world: World, mapId: string, kind: string, point: Pt, siteId?: string
+): string {
+  const resolved = resolveLocationPhrase(world, {
+    mapId, x: point.x, z: point.z, kind, strategicLocationId: siteId, role: "target"
+  });
+  if (resolved.source === "curated") return resolved.phrase;
+  const near = resolved.source === "grid"
+    ? ` in grid ${resolved.grid}`
+    : ` near ${resolved.short}`;
   const descriptions: Record<string, string> = {
     patrol_zone: `Patrol sector${near}`,
     enemy_aircraft: `Reported enemy air activity${near}`,
@@ -437,7 +437,7 @@ function pickTargetPoint(
         heading: chosen.heading,
         siteId: chosen.id,
         compositionKind: kind,
-        description: targetDescription(world, mapId, kind, chosen)
+        description: targetDescription(world, mapId, kind, chosen, chosen.id)
       };
     }
   }
@@ -455,7 +455,7 @@ function pickTargetPoint(
         y: chosen.y,
         heading: chosen.heading,
         siteId: chosen.id,
-        description: targetDescription(world, mapId, template.targetKind, chosen)
+        description: targetDescription(world, mapId, template.targetKind, chosen, chosen.id)
       };
     }
   }
@@ -1932,23 +1932,27 @@ function buildBombingRaid(
     scale(cross, Math.sin(runAngleRad))
   );
   const bombApproach = clampToMap(
-    add(targetField, scale(runDirection, -rng.range(8000, 12_000))),
+    add(targetField, scale(runDirection, -rng.range(15_000, 18_000))),
     mapSize.x,
     mapSize.z
   );
-  const finalAttack = clampToMap(
-    add(targetField, scale(runDirection, -4000)),
-    mapSize.x,
-    mapSize.z
-  );
-  const egress = clampToMap(
-    add(targetField, add(scale(runDirection, 12_000), scale(cross, rng.range(-1800, 1800)))),
+  // Initial point: the last navigation waypoint ~10 km short of the target on
+  // the attack axis. Reaching it triggers the AttackArea; the AI flies the
+  // terminal run itself, so no closer nav point may cross the bullseye.
+  const initialPoint = clampToMap(
+    add(targetField, scale(runDirection, -rng.range(9000, 11_000))),
     mapSize.x,
     mapSize.z
   );
   const withdrawalSide = rng.pick([-1, 1]);
+  // Lateral egress: break off the attack axis, never through the target.
+  const egress = clampToMap(
+    add(targetField, add(scale(cross, withdrawalSide * 12_000), scale(runDirection, -3000))),
+    mapSize.x,
+    mapSize.z
+  );
   const withdrawal = clampToMap(
-    add(targetField, add(scale(outbound, 20_000), scale(cross, withdrawalSide * 18_000))),
+    add(targetField, add(scale(outbound, -10_000), scale(cross, withdrawalSide * 20_000))),
     mapSize.x,
     mapSize.z
   );
@@ -1977,7 +1981,7 @@ function buildBombingRaid(
     route: [
       { ...start, altM: altitude, speedKph: type.cruiseKph },
       { ...bombApproach, altM: altitude, speedKph: type.cruiseKph },
-      { ...finalAttack, altM: altitude, speedKph: type.cruiseKph },
+      { ...initialPoint, altM: altitude, speedKph: type.cruiseKph },
       { ...egress, altM: altitude, speedKph: type.cruiseKph },
       { ...withdrawal, altM: altitude, speedKph: type.cruiseKph },
       { ...returnPoint, altM: altitude, speedKph: type.cruiseKph },
@@ -2112,17 +2116,21 @@ function buildPlayerEscortStrike(
     scale(cross, Math.sin(runAngleRad))
   );
   const bombApproach = clampToMap(
-    add(target, scale(runDirection, -rng.range(8000, 12_000))),
+    add(target, scale(runDirection, -rng.range(15_000, 18_000))),
     mapSize.x,
     mapSize.z
   );
-  const finalAttack = clampToMap(
-    add(target, scale(runDirection, -4000)),
+  // Initial point: the last navigation waypoint ~10 km short of the target on
+  // the attack axis; reaching it triggers the strike's AttackArea.
+  const initialPoint = clampToMap(
+    add(target, scale(runDirection, -rng.range(9000, 11_000))),
     mapSize.x,
     mapSize.z
   );
+  const egressSide = rng.pick([-1, 1]);
+  // Lateral egress: break off the attack axis, never through the target.
   const egress = clampToMap(
-    add(target, add(scale(runDirection, 9000), scale(cross, rng.range(-1800, 1800)))),
+    add(target, add(scale(cross, egressSide * 10_000), scale(runDirection, -2500))),
     mapSize.x,
     mapSize.z
   );
@@ -2193,7 +2201,7 @@ function buildPlayerEscortStrike(
   const route: AmbientFlightPlan["route"] = [
     ...departureRoute,
     { ...bombApproach, altM: Math.max(900, attackAltitude + 250), speedKph: type.cruiseKph },
-    { ...finalAttack, altM: attackAltitude, speedKph: Math.round(type.cruiseKph * 0.88) },
+    { ...initialPoint, altM: attackAltitude, speedKph: Math.round(type.cruiseKph * 0.88) },
     { ...egress, altM: Math.max(900, attackAltitude + 300), speedKph: type.cruiseKph },
     { ...returnTransit, altM: 900, speedKph: Math.round(type.cruiseKph * 0.85) },
     ...recoveryPoints
@@ -2411,7 +2419,11 @@ function buildPlayerInterceptPackage(
         x: site.x,
         y: site.y,
         z: site.z,
-        description: `${site.name} strategic area`
+        // Player-facing phrase only; the site id/coords stay the sim truth.
+        description: resolveLocationPhrase(world, {
+          mapId, x: site.x, z: site.z,
+          kind: site.kinds[0], strategicLocationId: site.id, role: "defended_site"
+        }).phrase
       };
     }
   }

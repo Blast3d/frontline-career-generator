@@ -1,10 +1,12 @@
 import { World } from "../data/loader.js";
 import type { MissionPlan } from "../mission/plan.js";
 import { LogSet, extractEvents, ticksToMinutes, trimAfterMissionEnd } from "./parse.js";
+import { matchCrewName } from "./identity.js";
 import { distToPolyline } from "../util/geo.js";
 
 /** After-action report derived from mission logs. Matching is name-based: the writer
- *  names each Airplane "<pilot> — <marking>", so log NAMEs map back to crew slots. */
+ *  names each Airplane "<pilot> <marking>" (legacy "<pilot> — <marking>" accepted),
+ *  so log NAMEs map back to crew slots via the shared identity matcher. */
 
 export interface CrewOutcome {
   pilotId: string;
@@ -45,6 +47,19 @@ export interface LoadoutIntegrityCheck {
   }>;
 }
 
+export type CrewMatchReason = "absent" | "name_mismatch" | "marking_mismatch" | "ambiguous";
+
+/** Why a crew slot could not be tied to any aircraft in the log set. Unmatched
+ *  seats are warn-only: they never receive invented takeoff or kill credit. */
+export interface CrewMatchDiagnostic {
+  pilotId: string;
+  pilotName: string;
+  marking: string;
+  isPlayerSeat: boolean;
+  reason: CrewMatchReason;
+  detail: string;
+}
+
 export interface AarSummary {
   matchedMissionFile: string;
   durationMin: number;
@@ -55,6 +70,8 @@ export interface AarSummary {
   groundTargetsDestroyed: number;
   /** Optional for reports and fixtures created before configuration verification existed. */
   loadoutIntegrity?: LoadoutIntegrityCheck[];
+  /** Optional for reports created before structured crew-match diagnostics existed. */
+  crewMatchDiagnostics?: CrewMatchDiagnostic[];
   unmatchedNote?: string;
 }
 
@@ -105,24 +122,38 @@ export function buildAar(world: World, plan: MissionPlan, set: LogSet, mapId: st
   const front = world.frontLine(mapId, planDate);
   const sq = world.squadron(plan.squadronId);
 
-  // Map log plane objects to crew slots by the "<pilot> — <marking>" name we wrote.
+  // Map log plane objects to crew slots by the "<pilot> <marking>" Plane Name the
+  // exporter writes (the shared matcher also accepts legacy "<pilot> — <marking>",
+  // diacritic-scrubbed, and truncated log names).
   const planeIdBySlot = new Map<string, number>();
-  for (const [id, obj] of ev.objects) {
-    for (const slot of plan.crew) {
-      if (obj.name.startsWith(slot.pilotName) && obj.name.includes(slot.marking)) {
-        planeIdBySlot.set(slot.pilotId, id);
-      }
+  const usedPlaneIds = new Set<number>();
+  const ambiguousSlots = new Map<string, string>();
+  const planeObjects = [...ev.objects.entries()]
+    .filter(([, obj]) => obj.name !== "" && !/bot/i.test(obj.type));
+  for (const slot of plan.crew) {
+    const candidates = planeObjects.filter(([id, obj]) =>
+      !usedPlaneIds.has(id) && matchCrewName(obj.name, slot.pilotName, slot.marking) === "full"
+    );
+    if (candidates.length === 1) {
+      planeIdBySlot.set(slot.pilotId, candidates[0][0]);
+      usedPlaneIds.add(candidates[0][0]);
+    } else if (candidates.length > 1) {
+      ambiguousSlots.set(slot.pilotId, candidates.map(([, obj]) => `"${obj.name}"`).join(", "));
     }
   }
-  // Fallback: player planes reported by AType:10.
+  // Fallback: player planes reported by AType:10 (NAME there is the player's
+  // account or crew name, so a pilot-name-only match is accepted).
   for (const pp of ev.playerPlanes) {
     for (const slot of plan.crew) {
-      if (!planeIdBySlot.has(slot.pilotId) && pp.name.startsWith(slot.pilotName)) {
+      if (planeIdBySlot.has(slot.pilotId) || usedPlaneIds.has(pp.planeId)) continue;
+      const quality = matchCrewName(pp.name, slot.pilotName, slot.marking);
+      if (quality === "full" || quality === "name_only") {
         planeIdBySlot.set(slot.pilotId, pp.planeId);
+        usedPlaneIds.add(pp.planeId);
+        ambiguousSlots.delete(slot.pilotId);
       }
     }
   }
-  const usedPlaneIds = new Set(planeIdBySlot.values());
   const unmatchedPlayerSlots = plan.crew.filter((slot) =>
     slot.isPlayerSeat && !planeIdBySlot.has(slot.pilotId)
   );
@@ -131,6 +162,8 @@ export function buildAar(world: World, plan: MissionPlan, set: LogSet, mapId: st
   );
   if (unmatchedPlayerSlots.length === 1 && unmatchedPlayerPlanes.length === 1) {
     planeIdBySlot.set(unmatchedPlayerSlots[0].pilotId, unmatchedPlayerPlanes[0].planeId);
+    usedPlaneIds.add(unmatchedPlayerPlanes[0].planeId);
+    ambiguousSlots.delete(unmatchedPlayerSlots[0].pilotId);
   }
 
   const damageByTarget = new Map<number, number>();
@@ -332,13 +365,61 @@ export function buildAar(world: World, plan: MissionPlan, set: LogSet, mapId: st
   const duration = ev.missionEndTick !== null
     ? ticksToMinutes(ev.missionEndTick)
     : ticksToMinutes(Math.max(0, ...set.lines.map((l) => l.tick)));
-  const unmatchedCrew = plan.crew.filter((slot) => !planeIdBySlot.has(slot.pilotId));
-  const unmatchedNote = unmatchedCrew.length === 0
+  // Structured per-seat reasons for unmatched crew. Warn-only: unmatched seats
+  // keep tookOff=false and never receive invented credit.
+  const loggedNames = [
+    ...planeObjects.map(([, obj]) => ({ name: obj.name, country: obj.country })),
+    ...ev.playerPlanes.map((plane) => ({ name: plane.name, country: plane.country }))
+  ].filter((entry) => entry.name !== "");
+  const crewMatchDiagnostics: CrewMatchDiagnostic[] = plan.crew
+    .filter((slot) => !planeIdBySlot.has(slot.pilotId))
+    .map((slot) => {
+      const base = {
+        pilotId: slot.pilotId,
+        pilotName: slot.pilotName,
+        marking: slot.marking,
+        isPlayerSeat: slot.isPlayerSeat
+      };
+      const ambiguous = ambiguousSlots.get(slot.pilotId);
+      if (ambiguous !== undefined) {
+        return { ...base, reason: "ambiguous" as const,
+          detail: `Multiple log aircraft match this crew slot: ${ambiguous}.` };
+      }
+      const quality = (name: string) => matchCrewName(name, slot.pilotName, slot.marking);
+      const claimed = loggedNames.find((entry) => quality(entry.name) === "full");
+      if (claimed) {
+        return { ...base, reason: "ambiguous" as const,
+          detail: `Log aircraft "${claimed.name}" matches but was already claimed by another crew slot.` };
+      }
+      const nameOnly = loggedNames.find((entry) => quality(entry.name) === "name_only");
+      if (nameOnly) {
+        return { ...base, reason: "marking_mismatch" as const,
+          detail: `Log aircraft "${nameOnly.name}" matches the pilot but not marking "${slot.marking}".` };
+      }
+      // Marking-token hits only count from same-side aircraft; enemy type names
+      // like "Bf 109 F-4" would otherwise shadow a genuinely absent wingman.
+      const markingOnly = loggedNames.find((entry) =>
+        sideForCountry(entry.country) === sq.side && quality(entry.name) === "marking_only"
+      );
+      if (markingOnly) {
+        return { ...base, reason: "name_mismatch" as const,
+          detail: `Log aircraft "${markingOnly.name}" carries marking "${slot.marking}" but a different pilot name.` };
+      }
+      return { ...base, reason: "absent" as const,
+        detail: "No aircraft with this name appears in the log set. Single-player logs often omit AI wingmen; this seat gets no takeoff or kill credit." };
+    });
+  const reasonLabel: Record<CrewMatchReason, string> = {
+    absent: "not in logs",
+    name_mismatch: "pilot name differs",
+    marking_mismatch: "marking differs",
+    ambiguous: "ambiguous match"
+  };
+  const unmatchedNote = crewMatchDiagnostics.length === 0
     ? undefined
-    : unmatchedCrew.length === plan.crew.length
+    : crewMatchDiagnostics.length === plan.crew.length
       ? "No flight aircraft could be matched in this log set — is this the right mission's log?"
       : `Some flight aircraft could not be matched in this log set: ${
-        unmatchedCrew.map((slot) => slot.pilotName).join(", ")
+        crewMatchDiagnostics.map((d) => `${d.pilotName} (${reasonLabel[d.reason]})`).join(", ")
       }. Unmatched crew received no takeoff credit.`;
 
   return {
@@ -350,6 +431,7 @@ export function buildAar(world: World, plan: MissionPlan, set: LogSet, mapId: st
     enemyAircraftDowned,
     groundTargetsDestroyed,
     loadoutIntegrity,
+    crewMatchDiagnostics,
     unmatchedNote
   };
 }
