@@ -17,9 +17,26 @@ import {
   dailyRepairCapacity,
   repairWorkRequired,
   replacementDelayFactor,
-  resourcesForSide,
-  type SideResources
+  resourcesForSide
 } from "./logistics.js";
+import {
+  dailyTheaterUpdate,
+  theaterLogisticsProfile,
+  type TheaterLogisticsProfile
+} from "./theater.js";
+import {
+  assessOperationalTurn,
+  operationalPressureDeltas,
+  type OperationalAssessment
+} from "./operations.js";
+import {
+  campaignStatusFor,
+  capitulationReady,
+  dailyStress,
+  isTerminalStatus,
+  normalizeTheaterPosture,
+  updateSidePosture
+} from "./victory.js";
 import type { Side } from "../data/types.js";
 import { simulateDailyAiRecon } from "./intel.js";
 import { appendPilotHistory } from "./history.js";
@@ -37,6 +54,8 @@ export interface TurnReport {
   headlines: string[];
   squadronNotes: string[];
   frontShiftKm: number;
+  assessment: OperationalAssessment;
+  status: string;
 }
 
 export interface TurnResolutionOptions {
@@ -44,6 +63,8 @@ export interface TurnResolutionOptions {
   unavailablePilotIds?: Iterable<string>;
   /** Airframes already recorded in the player's sortie cannot also fly off-screen. */
   unavailableAircraftIds?: Iterable<string>;
+  /** The player's mission score this turn; feeds the operational ledger (capped). */
+  playerMissionScore?: number | null;
 }
 
 function addEvent(db: Db, campaignId: string, turn: number, date: string, kind: string, title: string, body = ""): void {
@@ -280,7 +301,8 @@ export function tickRepairs(
   world: World,
   camp: CampaignRow,
   date: string,
-  notes: string[] = []
+  notes: string[] = [],
+  daysOfWork = Math.max(1, camp.prefs.daysPerTurn)
 ): void {
   for (const row of db.all(
     "SELECT * FROM aircraft WHERE campaign_id=? AND status='damaged'",
@@ -316,7 +338,7 @@ export function tickRepairs(
     );
     const morale = state ? Number(state.morale) : 0.5;
     const oneDayCapacity = dailyRepairCapacity(resources, morale);
-    let availableWork = oneDayCapacity * Math.max(1, camp.prefs.daysPerTurn);
+    let availableWork = oneDayCapacity * daysOfWork;
     if (availableWork <= 0.01) {
       db.run(
         `UPDATE aircraft
@@ -826,25 +848,21 @@ interface SideActivity {
   losses: number;
 }
 
-function clampResource(value: number): number {
-  return Math.max(0.02, Math.min(1, value));
-}
-
-function clampMomentum(value: number): number {
-  return Math.max(-1, Math.min(1, value));
-}
-
-function updateLogistics(
+/** One calendar day of theater economics for both sides: mean-reverting regen
+ *  toward the dated baseline minus that day's sortie/loss burn (see theater.ts).
+ *  Threshold-crossing supply events fire on the day the crossing happens. */
+function applyDailyTheaterLogistics(
   db: Db,
   camp: CampaignRow,
+  profile: TheaterLogisticsProfile,
   date: string,
   turn: number,
-  frontShiftKm: number,
+  dayShiftKm: number,
   activity: Record<Side, SideActivity>,
   rng: Rng,
   notes: string[]
 ): void {
-  const updated: Record<Side, SideResources> = {
+  const updated: Record<Side, ReturnType<typeof dailyTheaterUpdate>> = {
     allied: resourcesForSide(camp, "allied"),
     axis: resourcesForSide(camp, "axis")
   };
@@ -852,38 +870,21 @@ function updateLogistics(
   for (const side of ["allied", "axis"] as const) {
     const before = resourcesForSide(camp, side);
     const sideRng = rng.fork(side);
-    const sidePressureKm = side === "allied" ? frontShiftKm : -frontShiftKm;
-    const pressureEffect = Math.max(-2.5, Math.min(2.5, sidePressureKm)) * 0.004;
-    const supplyDelta =
-      0.012 +
-      sideRng.range(-0.008, 0.01) +
-      pressureEffect -
-      activity[side].sorties * 0.00025 -
-      activity[side].losses * 0.004 +
-      before.momentum * 0.006;
-    const supply = clampResource(before.supply + supplyDelta);
-    const fuelDelta =
-      0.014 * Math.max(0.2, supply) +
-      sideRng.range(-0.005, 0.007) +
-      pressureEffect * 0.5 +
-      before.momentum * 0.005 -
-      activity[side].sorties * 0.00075 -
-      activity[side].losses * 0.002;
-    const fuel = clampResource(before.fuel + fuelDelta);
-    const munitionsDelta =
-      0.016 * supply +
-      sideRng.range(-0.005, 0.006) +
-      pressureEffect * 0.4 -
-      activity[side].sorties * 0.0006 -
-      activity[side].losses * 0.001;
-    const munitions = clampResource(before.munitions + munitionsDelta);
-    const momentum = clampMomentum(
-      before.momentum * 0.86 +
-      pressureEffect * 1.8 -
-      activity[side].losses * 0.012 +
-      (activity[side].sorties > 0 ? 0.001 : -0.002)
-    );
-    updated[side] = { supply, fuel, munitions, momentum };
+    updated[side] = dailyTheaterUpdate({
+      profile,
+      side,
+      date,
+      current: before,
+      sorties: activity[side].sorties,
+      losses: activity[side].losses,
+      pressureKm: side === "allied" ? dayShiftKm : -dayShiftKm,
+      noise: {
+        supply: sideRng.range(-0.003, 0.003),
+        fuel: sideRng.range(-0.003, 0.003),
+        munitions: sideRng.range(-0.003, 0.003)
+      }
+    });
+    const { supply, fuel, munitions } = updated[side];
 
     const sideName = side === "allied" ? "Allied" : "Axis";
     if (before.supply >= 0.22 && supply < 0.22) {
@@ -977,15 +978,29 @@ export function resolveTurn(
   const flownPilotIds = new Set(playerUnavailablePilotIds);
   const unavailableAircraftIds = new Set(options.unavailableAircraftIds ?? []);
   const turn = camp.turn + 1;
-  const rng = rngFor(camp.seed, turn, "world");
   const newDate = addDays(camp.currentDate, camp.prefs.daysPerTurn);
   const headlines: string[] = [];
   const squadronNotes: string[] = [];
+  const theaterProfile = theaterLogisticsProfile(camp.mapId);
+  const posture = normalizeTheaterPosture(camp.theaterPosture);
+  const playerPersona = db.get(
+    `SELECT pl.squadron_id FROM personas p
+     JOIN pilots pl ON pl.id=p.pilot_id
+     WHERE p.campaign_id=? AND p.is_primary=1`,
+    [campaignId]
+  );
+  const playerSide: Side = playerPersona
+    ? world.squadron(String(playerPersona.squadron_id)).side
+    : "allied";
+  const map = world.map(camp.mapId);
+  const startingAlliedGainKm = camp.frontShiftM / 1000 / map.axisDepthSignZ;
   let frontShiftKm = 0;
   let alliedSorties = 0;
   let axisSorties = 0;
   let alliedLosses = 0;
   let axisLosses = 0;
+  let assessment: OperationalAssessment | null = null;
+  let status = camp.status;
 
   db.transaction(() => {
     // Advance every calendar day exactly once. Historical personnel changes and
@@ -1037,7 +1052,8 @@ export function resolveTurn(
       }, d, turn);
       const operationalCamp = getCampaign(db, campaignId);
       applyHistoricalPilotTimeline(db, world, operationalCamp, d, turn, squadronNotes);
-      const dayRng = rngFor(camp.seed, turn, `world-${d}`);
+      // Date-keyed so seven 1-day turns and one 7-day turn roll the same days.
+      const dayRng = rngFor(camp.seed, 0, `world-${d}`);
       const dayFlownPilotIds = new Set(playerUnavailablePilotIds);
       let dayAlliedSorties = 0;
       let dayAxisSorties = 0;
@@ -1081,14 +1097,79 @@ export function resolveTurn(
         (dayAlliedSorties - dayAxisSorties) * 0.02 +
         (alliedReadiness - axisReadiness) * 0.4 +
         dayRng.gauss() * 0.3;
-      frontShiftKm += Math.max(-2.5, Math.min(2.5, pressure));
+      const dayShiftKm = Math.max(-2.5, Math.min(2.5, pressure));
+      frontShiftKm += dayShiftKm;
+
+      // Economics run per calendar day so 1-day and 7-day turns stay
+      // equivalent over the same span: theater stocks mean-revert toward
+      // baseline, then repairs, replacements, and crew rest tick one day.
+      applyDailyTheaterLogistics(
+        db,
+        dailyState,
+        theaterProfile,
+        d,
+        turn,
+        dayShiftKm,
+        {
+          allied: { sorties: dayAlliedSorties, losses: dayAlliedLosses },
+          axis: { sorties: dayAxisSorties, losses: dayAxisLosses }
+        },
+        rngFor(camp.seed, 0, `theater-${d}`),
+        squadronNotes
+      );
+      const economyCamp = getCampaign(db, campaignId);
+      tickRepairs(db, world, economyCamp, d, squadronNotes, 1);
+      requestReplacements(
+        db,
+        world,
+        { ...getCampaign(db, campaignId), currentDate: d },
+        rngFor(camp.seed, 0, `requests-${d}`),
+        squadronNotes
+      );
+      deliverReplacements(
+        db,
+        world,
+        getCampaign(db, campaignId),
+        d,
+        rngFor(camp.seed, 0, `deliveries-${d}`),
+        squadronNotes
+      );
+      for (const row of db.all(
+        `SELECT id FROM pilots
+         WHERE campaign_id=? AND status IN ('active','wounded','leave')`,
+        [campaignId]
+      )) {
+        if (!dayFlownPilotIds.has(String(row.id))) {
+          db.run("UPDATE pilots SET fatigue = MAX(0, fatigue - 0.08) WHERE id=?", [row.id]);
+        }
+      }
+
+      // Daily strain accounting toward phased, historically gated collapse.
+      const postureCamp = getCampaign(db, campaignId);
+      const alliedGainKm = startingAlliedGainKm + frontShiftKm;
+      for (const side of ["allied", "axis"] as const) {
+        const stocks = resourcesForSide(postureCamp, side);
+        const stress = dailyStress({
+          profile: theaterProfile,
+          side,
+          date: d,
+          stocks,
+          alliedGainKm
+        });
+        posture[side] = updateSidePosture(posture[side], stress.stressed);
+        if (
+          posture.capitulated === null &&
+          capitulationReady(theaterProfile, side, d, posture[side], stocks)
+        ) {
+          posture.capitulated = side;
+          posture.capitulationDate = d;
+        }
+      }
       previousDate = d;
     }
 
     // Ground war pressure: accumulated daily sortie balance and supply nudge
     // the dynamic front offset once after the final day has been simulated.
-    const refreshed = getCampaign(db, campaignId);
-    const map = world.map(camp.mapId);
     // Toward-axis pressure moves the front deeper into axis territory.
     const shiftM = frontShiftKm * 1000 * map.axisDepthSignZ;
     db.run("UPDATE campaigns SET front_shift_m = front_shift_m + ? WHERE id=?", [shiftM, campaignId]);
@@ -1101,31 +1182,54 @@ export function resolveTurn(
       headlines.push(`Air activity: ${alliedSorties + axisSorties} sorties flown across the sector, ${alliedLosses + axisLosses} aircraft lost.`);
     }
 
-    updateLogistics(
-      db,
-      refreshed,
-      newDate,
+    // Operational turn score on top of the day-level economics: name the side
+    // holding the initiative, then grant the winner a regen bonus and charge
+    // the loser a surcharge, both scaled per calendar day.
+    const assessedCamp = getCampaign(db, campaignId);
+    assessment = assessOperationalTurn({
       turn,
-      frontShiftKm,
-      {
+      date: newDate,
+      days: Math.max(1, camp.prefs.daysPerTurn),
+      activity: {
         allied: { sorties: alliedSorties, losses: alliedLosses },
         axis: { sorties: axisSorties, losses: axisLosses }
       },
-      rng.fork("logistics"),
-      squadronNotes
+      frontShiftKm,
+      stocks: {
+        allied: resourcesForSide(assessedCamp, "allied"),
+        axis: resourcesForSide(assessedCamp, "axis")
+      },
+      profile: theaterProfile,
+      playerMissionScore: options.playerMissionScore ?? null,
+      playerSide
+    });
+    const pressureDeltas = operationalPressureDeltas(assessment);
+    db.run(
+      `UPDATE campaigns
+       SET supply_allied=MAX(0.02, MIN(1.0, supply_allied+?)),
+           fuel_allied=MAX(0.02, MIN(1.0, fuel_allied+?)),
+           munitions_allied=MAX(0.02, MIN(1.0, munitions_allied+?)),
+           logistics_momentum_allied=MAX(-1.0, MIN(1.0, logistics_momentum_allied+?)),
+           supply_axis=MAX(0.02, MIN(1.0, supply_axis+?)),
+           fuel_axis=MAX(0.02, MIN(1.0, fuel_axis+?)),
+           munitions_axis=MAX(0.02, MIN(1.0, munitions_axis+?)),
+           logistics_momentum_axis=MAX(-1.0, MIN(1.0, logistics_momentum_axis+?))
+       WHERE id=?`,
+      [
+        pressureDeltas.allied.supply,
+        pressureDeltas.allied.fuel,
+        pressureDeltas.allied.munitions,
+        pressureDeltas.allied.momentum,
+        pressureDeltas.axis.supply,
+        pressureDeltas.axis.fuel,
+        pressureDeltas.axis.munitions,
+        pressureDeltas.axis.momentum,
+        campaignId
+      ]
     );
-    const repairCamp = getCampaign(db, campaignId);
-    tickRepairs(db, world, repairCamp, newDate, squadronNotes);
+    headlines.push(`Sector assessment: ${assessment.summary[0]}`);
+
     tickTypeChanges(db, world, camp, newDate, turn);
-    const logisticsCamp = getCampaign(db, campaignId);
-    requestReplacements(
-      db,
-      world,
-      { ...logisticsCamp, currentDate: newDate },
-      rng.fork("requests"),
-      squadronNotes
-    );
-    deliverReplacements(db, world, logisticsCamp, newDate, rng.fork("deliveries"), squadronNotes);
     synchronizeSquadronConversions(
       db,
       world,
@@ -1135,21 +1239,52 @@ export function resolveTurn(
       newDate,
       turn
     );
-    checkPromotionsAndAwards(db, world, logisticsCamp, newDate, turn, headlines);
+    checkPromotionsAndAwards(db, world, getCampaign(db, campaignId), newDate, turn, headlines);
 
-    // All living pilots recover only when they did not fly either the player
-    // sortie or an off-screen squadron sortie during this turn.
-    for (const row of db.all(
-      `SELECT id FROM pilots
-       WHERE campaign_id=? AND status IN ('active','wounded','leave')`,
-      [campaignId]
-    )) {
-      if (!flownPilotIds.has(String(row.id))) {
-        db.run("UPDATE pilots SET fatigue = MAX(0, fatigue - 0.08) WHERE id=?", [row.id]);
+    // Phase transitions and terminal states from the daily strain ledger.
+    status = campaignStatusFor(posture, playerSide);
+    if (status !== camp.status) {
+      if (isTerminalStatus(status)) {
+        const loserName = posture.capitulated === "allied" ? "Allied" : "Axis";
+        const title = status === "won"
+          ? `${loserName} forces capitulate — the campaign is won`
+          : `${loserName} forces capitulate — the campaign is lost`;
+        const body = `Sustained shortages, frozen replacements, and front-line collapse have broken the ${loserName} war effort in this sector. Further combat missions are stood down; the roster and journal remain open for review.`;
+        addEvent(db, campaignId, turn, posture.capitulationDate ?? newDate, "theater", title, body);
+        db.run(
+          "INSERT INTO journal (id, campaign_id, date, title, body, kind) VALUES (?,?,?,?,?, 'auto')",
+          [newId("jrn"), campaignId, posture.capitulationDate ?? newDate, title, body]
+        );
+        headlines.push(title + ".");
+      } else if (status !== "active") {
+        const [phase, side] = status.split("_");
+        const sideName = side === "allied" ? "Allied" : "Axis";
+        addEvent(db, campaignId, turn, newDate, "theater",
+          `${sideName} war effort under ${phase}`,
+          phase === "collapse"
+            ? `${sideName} logistics have been failing for weeks; replacements are frozen and operational viability is breaking down.`
+            : `${sideName} stocks, replacements, and momentum have been failing together for days. The strain is beginning to tell.`);
+      } else {
+        addEvent(db, campaignId, turn, newDate, "theater",
+          "Theater situation stabilized",
+          "Supply routes and replacement flow have recovered; the sector returns to sustained operations.");
       }
     }
-    db.run("UPDATE campaigns SET current_date=?, turn=? WHERE id=?", [newDate, turn, campaignId]);
+
+    db.run(
+      `UPDATE campaigns
+       SET current_date=?, turn=?, status=?, theater_posture_json=?, last_assessment_json=?
+       WHERE id=?`,
+      [newDate, turn, status, JSON.stringify(posture), JSON.stringify(assessment), campaignId]
+    );
   });
 
-  return { date: newDate, headlines, squadronNotes, frontShiftKm };
+  return {
+    date: newDate,
+    headlines,
+    squadronNotes: [...new Set(squadronNotes)],
+    frontShiftKm,
+    assessment: assessment!,
+    status
+  };
 }

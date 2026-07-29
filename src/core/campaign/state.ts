@@ -3,6 +3,8 @@ import { World } from "../data/loader.js";
 import type { CampaignPrefs } from "./create.js";
 import { DEFAULT_PREFS, normalizeCampaignPrefs } from "./create.js";
 import type { FlightPosition } from "./career.js";
+import type { OperationalAssessment } from "./operations.js";
+import { normalizeTheaterPosture, type TheaterPosture } from "./victory.js";
 import {
   fieldServicePolicy,
   resourcesForSide,
@@ -36,6 +38,8 @@ export interface CampaignRow {
   logisticsMomentumAxis: number;
   prefs: CampaignPrefs;
   status: string;
+  theaterPosture: TheaterPosture;
+  lastAssessment: OperationalAssessment | null;
 }
 
 export interface PilotRow {
@@ -87,6 +91,20 @@ export function mapCampaign(r: Row): CampaignRow {
   } catch {
     prefs = { ...DEFAULT_PREFS };
   }
+  let posture: TheaterPosture;
+  try {
+    posture = normalizeTheaterPosture(JSON.parse(String(r.theater_posture_json ?? "{}")));
+  } catch {
+    posture = normalizeTheaterPosture({});
+  }
+  let lastAssessment: OperationalAssessment | null = null;
+  try {
+    if (r.last_assessment_json) {
+      lastAssessment = JSON.parse(String(r.last_assessment_json)) as OperationalAssessment;
+    }
+  } catch {
+    lastAssessment = null;
+  }
   return {
     id: String(r.id), name: String(r.name), dataset: String(r.dataset), mapId: String(r.map_id),
     seed: Number(r.seed), startDate: String(r.start_date), currentDate: String(r.current_date),
@@ -96,7 +114,9 @@ export function mapCampaign(r: Row): CampaignRow {
     munitionsAllied: Number(r.munitions_allied), munitionsAxis: Number(r.munitions_axis),
     logisticsMomentumAllied: Number(r.logistics_momentum_allied),
     logisticsMomentumAxis: Number(r.logistics_momentum_axis),
-    prefs, status: String(r.status)
+    prefs, status: String(r.status),
+    theaterPosture: posture,
+    lastAssessment
   };
 }
 

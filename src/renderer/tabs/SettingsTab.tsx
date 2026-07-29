@@ -4,6 +4,8 @@ import { ShellCtx } from "../App.js";
 import { Panel, ErrorBox } from "../ui.js";
 import { missionPreferencePreview } from "../../core/mission/preferenceEffects.js";
 import { CONTENT_PACKS } from "../../core/config/contentPacks.js";
+import { theaterLogisticsProfile } from "../../core/campaign/theater.js";
+import { parseIso } from "../../core/util/dates.js";
 
 export function SettingsTab() {
   const shell = useContext(ShellCtx);
@@ -167,14 +169,37 @@ export function SettingsTab() {
                 </div>
               )}
               <div className="cols c2">
-                <label className="f"><span>Days per turn</span>
-                  <input type="number" min={1} max={7} value={prefs.daysPerTurn} onChange={s("daysPerTurn")} />
+                <label className="f"><span>Turn length</span>
+                  <select value={prefs.daysPerTurn}
+                    onChange={(e) => setPrefs({ ...prefs, daysPerTurn: Number(e.target.value) })}>
+                    <option value={1}>1 day</option>
+                    <option value={2}>2 days</option>
+                    <option value={3}>3 days</option>
+                    <option value={4}>4 days</option>
+                    <option value={5}>5 days</option>
+                    <option value={6}>6 days</option>
+                    <option value={7}>1 week</option>
+                  </select>
                 </label>
                 <div>
                   <label className="checkline"><input type="checkbox" checked={prefs.airStart} onChange={s("airStart")} /> Air start</label>
                   <label className="checkline"><input type="checkbox" checked={prefs.autoResave} onChange={s("autoResave")} /> Run resaver on export</label>
                 </div>
               </div>
+              {shell.dash && (() => {
+                const window = theaterLogisticsProfile(shell.dash.camp.mapId).window;
+                const remainingDays = Math.max(0, Math.round(
+                  (parseIso(window.end).getTime() - parseIso(shell.dash.camp.currentDate).getTime()) / 86_400_000
+                ));
+                const turns = Math.max(1, Math.ceil(remainingDays / Math.max(1, prefs.daysPerTurn)));
+                return (
+                  <p className="dim small">
+                    Longer turns pass the same calendar days with the same day-by-day economics — a
+                    weekly turn is one sitting, not a faster war. About {turns} turns remain to cover
+                    this theater's window (through {window.end}).
+                  </p>
+                );
+              })()}
               <button className="btn primary" onClick={savePrefs}>Save preferences</button>
             </Panel>
           )}

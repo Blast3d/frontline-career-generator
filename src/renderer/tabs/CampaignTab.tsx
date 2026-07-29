@@ -35,10 +35,27 @@ export function CampaignTab() {
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
 
+  const status = d.camp.status;
+  const concluded = status === "won" || status === "lost";
+  const statusBanner = status !== "active" ? (
+    <div className={concluded ? (status === "won" ? "success" : "error") : "notice"}>
+      {status === "won" && <b>Victory. The enemy war effort in this sector has capitulated. Combat missions are stood down; the roster and journal remain open.</b>}
+      {status === "lost" && <b>Defeat. Your side's war effort in this sector has collapsed. Combat missions are stood down; the roster and journal remain open.</b>}
+      {!concluded && (
+        <b>
+          {status.startsWith("collapse_") ? "Theater collapse: " : "Theater strain: "}
+          the {status.endsWith("_allied") ? "Allied" : "Axis"} war effort has been failing on several fronts
+          ({status.endsWith("_allied") ? d.camp.theaterPosture.allied.stressDays : d.camp.theaterPosture.axis.stressDays} days under sustained stress).
+        </b>
+      )}
+    </div>
+  ) : null;
+
   return (
     <div>
       <h2 className="screen">Operations Room — {fmtDate(d.camp.currentDate)}</h2>
       <ErrorBox msg={err} />
+      {statusBanner}
       <div className="cols c21">
         <div>
           <Panel title="Next sortie" right={d.draft ? <Chip kind={d.draft.status === "exported" ? "warn" : "info"}>{d.draft.status}</Chip> : undefined}>
@@ -66,12 +83,14 @@ export function CampaignTab() {
                   <p className="dim">No orders drafted for {fmtDate(d.camp.currentDate)} yet.</p>
                 )}
                 <div className="btnrow">
-                  {!d.readiness.grounded && (
+                  {!d.readiness.grounded && !concluded && (
                     <button className="btn primary" onClick={() => shell.go("mission")}>Plan the next mission</button>
                   )}
-                  <button className={d.readiness.grounded ? "btn primary" : "btn"} onClick={passTime} disabled={busy}>
-                    Pass a day (world moves on)
-                  </button>
+                  {!concluded && (
+                    <button className={d.readiness.grounded ? "btn primary" : "btn"} onClick={passTime} disabled={busy}>
+                      Pass a day (world moves on)
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -124,6 +143,24 @@ export function CampaignTab() {
               </div>
             ) : <span className="dim">No persona found.</span>}
           </Panel>
+          {d.camp.lastAssessment && (
+            <Panel title="Sector assessment" right={
+              <Chip kind={d.camp.lastAssessment.winner === null ? "info" : "warn"}>
+                {d.camp.lastAssessment.winner === null
+                  ? "contested"
+                  : `${d.camp.lastAssessment.winner === "allied" ? "Allied" : "Axis"} initiative`}
+              </Chip>
+            }>
+              {d.camp.lastAssessment.summary.map((line, index) => (
+                <div key={index} className="small">{line}</div>
+              ))}
+              <div className="small dim" style={{ marginTop: 6 }}>
+                Operational score: Allied {d.camp.lastAssessment.scores.allied.toFixed(1)} ·{" "}
+                Axis {d.camp.lastAssessment.scores.axis.toFixed(1)}. The winning side recovers
+                stocks faster; the losing side rations.
+              </div>
+            </Panel>
+          )}
           <Panel title="Logistics & front">
             <div className="kv">
               <span className="k">Allied supply</span><span><Bar v={d.camp.supplyAllied} warnBelow={0.5} /> {pct(d.camp.supplyAllied)}</span>

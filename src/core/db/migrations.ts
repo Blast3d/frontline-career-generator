@@ -459,5 +459,12 @@ CREATE TABLE intel_exploitation_uses (
 CREATE INDEX idx_intel_exploitation_mission
 ON intel_exploitation_uses (campaign_id, mission_id);
 `
+  },
+  {
+    version: 12,
+    sql: `
+ALTER TABLE campaigns ADD COLUMN theater_posture_json TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE campaigns ADD COLUMN last_assessment_json TEXT;
+`
   }
 ];

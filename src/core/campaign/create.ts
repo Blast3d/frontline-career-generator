@@ -9,6 +9,7 @@ import { allocationCounts } from "./equipment.js";
 import { initializeIntelBaseline } from "./intel.js";
 import { eligiblePlayerCareerAircraft } from "../mission/eligibility.js";
 import { synchronizeSquadronConversions } from "./viability.js";
+import { theaterBaseline, theaterLogisticsProfile } from "./theater.js";
 import { addDays } from "../util/dates.js";
 
 export interface CreateCampaignInput {
@@ -227,6 +228,11 @@ export function createCampaign(db: Db, world: World, input: CreateCampaignInput)
       .map((ace) => ace.name)
   );
 
+  // Stocks open at the theater's dated baseline so quiet openings stay healthy.
+  const theater = theaterLogisticsProfile(input.mapId);
+  const alliedBaseline = theaterBaseline(theater, "allied", input.startDate);
+  const axisBaseline = theaterBaseline(theater, "axis", input.startDate);
+
   db.transaction(() => {
     db.run(
       `INSERT INTO campaigns (
@@ -239,9 +245,9 @@ export function createCampaign(db: Db, world: World, input: CreateCampaignInput)
        VALUES (?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?,?,?)`,
       [id, input.name, input.datasetId, input.mapId, seed, input.startDate, input.startDate,
         input.mode ?? "single",
-        0.7, 0.7,
-        0.74, 0.74,
-        0.72, 0.72,
+        alliedBaseline.supply, axisBaseline.supply,
+        alliedBaseline.fuel, axisBaseline.fuel,
+        alliedBaseline.munitions, axisBaseline.munitions,
         0, 0,
         JSON.stringify(prefs), new Date().toISOString()]
     );

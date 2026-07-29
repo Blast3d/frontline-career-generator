@@ -38,6 +38,21 @@ export interface Dashboard {
     munitionsAllied: number; munitionsAxis: number;
     logisticsMomentumAllied: number; logisticsMomentumAxis: number;
     prefs: CampaignPrefs;
+    status: string;
+    theaterPosture: {
+      allied: { stressDays: number };
+      axis: { stressDays: number };
+      capitulated: "allied" | "axis" | null;
+      capitulationDate: string | null;
+    };
+    lastAssessment: {
+      turn: number; date: string; days: number;
+      scores: { allied: number; axis: number };
+      winner: "allied" | "axis" | null;
+      margin: number;
+      components: Array<{ key: string; label: string; allied: number; axis: number }>;
+      summary: string[];
+    } | null;
   };
   boards: Array<{
     friendly: boolean;

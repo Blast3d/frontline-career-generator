@@ -210,6 +210,11 @@ export function generateMission(
   } = {}
 ): MissionDraft {
   const camp = getCampaign(db, campaignId);
+  if (camp.status === "won" || camp.status === "lost") {
+    throw new Error(
+      `This campaign has concluded (${camp.status}). Combat missions are stood down; the roster and journal remain open for review.`
+    );
+  }
   const readiness = playerReadiness(db, world, campaignId);
   if (readiness.grounded) {
     throw new Error(`Grounded: ${readiness.reason} Pass a day while the rest of the squadron continues operations.`);
@@ -582,6 +587,11 @@ export function exportDraft(
   if (!r) throw new Error("Mission draft not found");
   const draft = rowToDraft(r);
   const camp = getCampaign(db, campaignId);
+  if (camp.status === "won" || camp.status === "lost") {
+    throw new Error(
+      `This campaign has concluded (${camp.status}). Combat exports are locked; the roster and journal remain open for review.`
+    );
+  }
   syncPlanFrontLine(world, draft.plan, camp.mapId, camp.currentDate, camp.frontShiftM);
   const template = world.templates().find((candidate) => candidate.id === draft.templateId);
   if (!template) throw new Error(`Mission template "${draft.templateId}" is missing.`);
@@ -1225,7 +1235,8 @@ function applyAarImport(
     });
     turn = diagnostics.phase("resolve_turn", () => resolveTurn(db, world, campaignId, {
         unavailablePilotIds: flownPilotIds,
-        unavailableAircraftIds: flownAircraftIds
+        unavailableAircraftIds: flownAircraftIds,
+        playerMissionScore: score.score
       }));
   });
   return { aar, claims: adjudicated, score, discipline, turn, backupPath };
@@ -1275,6 +1286,12 @@ export function importAar(
 
 /** Player skips flying: the world still moves. */
 export function passTime(db: Db, world: World, campaignId: string): TurnReport {
+  const camp = getCampaign(db, campaignId);
+  if (camp.status === "won" || camp.status === "lost") {
+    throw new Error(
+      `This campaign has concluded (${camp.status}). The war in this sector is over; the roster and journal remain open for review.`
+    );
+  }
   db.run("UPDATE missions SET status='scrubbed' WHERE campaign_id=? AND status IN ('draft','exported')", [campaignId]);
   const report = resolveTurn(db, world, campaignId);
   db.save();
